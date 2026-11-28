@@ -39,30 +39,68 @@
         }
 
         @if (resultadosEntidad().length > 0) {
-          <table app-table class="min-w-full">
-            <thead>
-              <tr>
-                <th app-table-head>Paciente</th>
-                <th app-table-head>Entidad</th>
-                <th app-table-head>Sucursal</th>
-                <th app-table-head>Monto esperado</th>
-                <th app-table-head></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (entidad of resultadosEntidad(); track entidad.tipo + entidad.id) {
+          <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+            <table app-table class="min-w-full">
+              <thead
+                app-table-header
+                class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+              >
                 <tr app-table-row>
-                  <td app-table-cell>{{ entidad.paciente_nombre }}</td>
-                  <td app-table-cell>{{ entidad.referencia }}</td>
-                  <td app-table-cell>{{ entidad.sucursal_nombre }}</td>
-                  <td app-table-cell>{{ formatBs(entidad.monto_esperado) }}</td>
-                  <td app-table-cell>
-                    <button app-button variant="outline" size="sm" type="button" (click)="registrarEn(entidad)">Registrar pago</button>
-                  </td>
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Paciente
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Entidad
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Sucursal
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Monto esperado
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  ></th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+                @for (entidad of resultadosEntidad(); track entidad.tipo + entidad.id) {
+                  <tr app-table-row>
+                    <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                      {{ entidad.paciente_nombre }}
+                    </td>
+                    <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                      {{ entidad.referencia }}
+                    </td>
+                    <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                      {{ entidad.sucursal_nombre }}
+                    </td>
+                    <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                      {{ formatBs(entidad.monto_esperado) }}
+                    </td>
+                    <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                      <button app-button variant="outline" size="sm" type="button" (click)="registrarEn(entidad)">
+                        Registrar pago
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       </div>
     </app-component-card>
@@ -99,37 +137,100 @@
 
   <app-component-card title="Pagos registrados">
     <div class="mb-3 text-sm text-gray-500 dark:text-gray-400">{{ total() }} pagos</div>
-    <div class="overflow-x-auto">
+    <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
       <table app-table class="min-w-full">
-        <thead>
-          <tr>
-            <th app-table-head>Número</th>
-            <th app-table-head>Fecha</th>
-            <th app-table-head>Paciente</th>
-            <th app-table-head>Entidad</th>
-            <th app-table-head>Monto</th>
-            <th app-table-head>Medio</th>
-            <th app-table-head>Saldo tras pago</th>
-            <th app-table-head>Estado</th>
+        <thead
+          app-table-header
+          class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <tr app-table-row>
+            <th
+              app-table-cell
+              class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Número
+            </th>
+            <th
+              app-table-cell
+              class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Fecha
+            </th>
+            <th
+              app-table-cell
+              class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Paciente
+            </th>
+            <th
+              app-table-cell
+              class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Entidad
+            </th>
+            <th
+              app-table-cell
+              class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Monto
+            </th>
+            <th
+              app-table-cell
+              class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Medio
+            </th>
+            <th
+              app-table-cell
+              class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Saldo tras pago
+            </th>
+            <th
+              app-table-cell
+              class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Estado
+            </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
           @for (row of rows(); track row.id) {
             <tr app-table-row class="cursor-pointer" (click)="open(row)">
-              <td app-table-cell>{{ row.numero_comprobante }}</td>
-              <td app-table-cell>{{ formatFecha(row.fecha_pago) }}</td>
-              <td app-table-cell>{{ row.paciente_nombre }}</td>
-              <td app-table-cell>{{ row.entidad_referencia }}</td>
-              <td app-table-cell>{{ formatBs(row.monto) }}</td>
-              <td app-table-cell>{{ row.medio_pago }}</td>
-              <td app-table-cell>{{ formatBs(row.saldo_resultante) }}</td>
-              <td app-table-cell>
-                <app-badge [color]="row.estado === 'vigente' ? 'success' : 'gray'" variant="light" size="sm">{{ row.estado_label }}</app-badge>
+              <td app-table-cell class="px-4 py-4 text-sm font-medium text-gray-800 dark:text-white/90">
+                {{ row.numero_comprobante }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                {{ formatFecha(row.fecha_pago) }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                {{ row.paciente_nombre }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                {{ row.entidad_referencia }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-600 dark:text-gray-300">
+                {{ formatBs(row.monto) }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                {{ row.medio_pago }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-600 dark:text-gray-300">
+                {{ formatBs(row.saldo_resultante) }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                <app-badge [color]="row.estado === 'vigente' ? 'success' : 'gray'" variant="light" size="sm">
+                  {{ row.estado_label }}
+                </app-badge>
               </td>
             </tr>
           } @empty {
             <tr app-table-row>
-              <td app-table-cell colspan="8" class="text-center text-gray-500">
+              <td
+                app-table-cell
+                colspan="8"
+                class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400"
+              >
                 {{ loading() ? 'Cargando pagos…' : 'No hay pagos con esos filtros.' }}
               </td>
             </tr>

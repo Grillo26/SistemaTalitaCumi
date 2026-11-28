@@ -7,6 +7,15 @@ use Illuminate\Support\Facades\DB;
 
 final class PagoRegistroTest extends PagosTestCase
 {
+    public function test_payment_endpoints_require_an_authenticated_session(): void
+    {
+        $this->getJson('/api/pagos')->assertUnauthorized();
+        $this->getJson('/api/pagos/opciones')->assertUnauthorized();
+        $this->getJson('/api/pagos/buscar-entidades?q=Ana')->assertUnauthorized();
+        $this->postJson('/api/pagos', [])->assertUnauthorized();
+        $this->deleteJson('/api/pagos/1')->assertUnauthorized();
+    }
+
     public function test_ca001_total_payment_closes_balance_and_is_audited(): void
     {
         $escenario = $this->escenarioPaquete('recepcion');

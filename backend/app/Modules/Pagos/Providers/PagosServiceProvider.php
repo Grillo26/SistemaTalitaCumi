@@ -33,7 +33,7 @@ final class PagosServiceProvider extends ServiceProvider
     {
         Event::listen(PagoRegistrado::class, RecordPagoAudit::class);
 
-        Route::middleware('api')
+        Route::middleware(['api', 'auth:sanctum'])
             ->prefix('api'.PagosModule::MODULE_URL)
             ->name('api.pagos.')
             ->group(__DIR__.'/../routes.php');
