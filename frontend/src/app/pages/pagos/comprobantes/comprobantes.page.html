@@ -1,0 +1,168 @@
+<div class="space-y-6">
+  <app-page-breadcrumb pageTitle="Comprobantes" />
+
+  <div>
+    <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">Comprobantes de pago</h1>
+    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      Documento interno no fiscal. Buscá por número o consultá los comprobantes emitidos en un período.
+    </p>
+  </div>
+
+  <app-component-card title="Buscar por número">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
+      <div class="flex-1">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="numero-comprobante">
+          Número de comprobante
+        </label>
+        <input
+          app-input
+          id="numero-comprobante"
+          type="text"
+          placeholder="Ej. TC-000001 o CEN-TC-000001"
+          [ngModel]="numero()"
+          (ngModelChange)="numero.set($event)"
+          (keyup.enter)="buscar()"
+        />
+      </div>
+      <button app-button type="button" [disabled]="buscando()" (click)="buscar()">
+        {{ buscando() ? 'Buscando…' : 'Buscar' }}
+      </button>
+    </div>
+
+    @if (searchError(); as message) {
+      <div class="mt-4">
+        <app-alert variant="warning" title="No se pudo buscar" [message]="message" />
+      </div>
+    }
+
+    @if (searchRows().length > 0) {
+      <div class="mt-4 overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead app-table-header class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
+            <tr app-table-row>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Número</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Tipo</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Paciente</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Sucursal</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Fecha</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Estado</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"></th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (row of searchRows(); track row.id) {
+              <tr app-table-row>
+                <td app-table-cell class="px-4 py-4 text-sm font-medium text-gray-800 dark:text-white/90">{{ row.numero_visible }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ row.tipo_label }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ row.paciente_nombre }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ row.sucursal_nombre }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ formatFecha(row.fecha_emision) }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                  <app-badge [color]="row.anulado ? 'gray' : 'success'" variant="light" size="sm">{{ row.anulado ? 'Anulado' : 'Vigente' }}</app-badge>
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                  <button app-button variant="outline" size="sm" type="button" (click)="openViewer(row.id)">Ver</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else if (buscado() && !buscando() && searchRows().length === 0 && searchError() === null) {
+      <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">Sin coincidencias para ese número.</p>
+    }
+  </app-component-card>
+
+  @if (canList) {
+    <app-component-card title="Comprobantes emitidos">
+      @if (listError(); as message) {
+        <app-alert variant="error" title="No se pudo cargar el listado" [message]="message" />
+      }
+
+      <div class="grid gap-4 lg:grid-cols-3 xl:grid-cols-6">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Desde</label>
+          <app-inscripcion-date-input ariaLabel="Desde" [(ngModel)]="filters.periodo_desde" />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Hasta</label>
+          <app-inscripcion-date-input ariaLabel="Hasta" [(ngModel)]="filters.periodo_hasta" />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</label>
+          <app-select-field [options]="branches()" [value]="filters.sucursal_id" ariaLabel="Filtrar por sucursal" (valueChange)="filters.sucursal_id = $event" />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Tipo</label>
+          <app-select-field [options]="tipoOptions" [value]="filters.tipo" ariaLabel="Filtrar por tipo" (valueChange)="filters.tipo = $event" />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado</label>
+          <app-select-field [options]="estadoOptions" [value]="filters.estado" ariaLabel="Filtrar por estado" (valueChange)="filters.estado = $event" />
+        </div>
+        <div class="flex items-end gap-2">
+          <button app-button type="button" (click)="applyFilters()">Aplicar</button>
+          <button app-button variant="outline" type="button" (click)="clearFilters()">Limpiar</button>
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <app-inscripcion-paciente-search label="Paciente" [selected]="paciente" (selectedChange)="onPaciente($event)" />
+      </div>
+
+      <div class="mb-3 mt-4 text-sm text-gray-500 dark:text-gray-400">{{ total() }} comprobantes</div>
+
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead app-table-header class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
+            <tr app-table-row>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Número</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Tipo</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Paciente</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Fecha</th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">Monto</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Estado</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"></th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (row of rows(); track row.id) {
+              <tr app-table-row>
+                <td app-table-cell class="px-4 py-4 text-sm font-medium text-gray-800 dark:text-white/90">{{ row.numero_visible }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ row.tipo_label }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ row.paciente_nombre }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ formatFecha(row.fecha_emision) }}</td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-600 dark:text-gray-300">{{ row.monto_texto }}</td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                  <app-badge [color]="row.anulado ? 'gray' : 'success'" variant="light" size="sm">{{ row.anulado ? 'Anulado' : 'Vigente' }}</app-badge>
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                  <button app-button variant="outline" size="sm" type="button" (click)="openViewer(row.id)">Ver</button>
+                </td>
+              </tr>
+            } @empty {
+              <tr app-table-row>
+                <td app-table-cell colspan="7" class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                  {{ loading() ? 'Cargando comprobantes…' : 'No hay comprobantes con esos filtros.' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-4 flex justify-end">
+        <app-pagination [currentPage]="page()" [totalPages]="lastPage()" variant="text-icon" (pageChange)="goToPage($event)" />
+      </div>
+    </app-component-card>
+  }
+</div>
+
+@if (viewerOpen()) {
+  <app-comprobante-viewer
+    [open]="true"
+    [comprobanteId]="viewerId()"
+    modo="auto"
+    (closed)="closeViewer()"
+  />
+}

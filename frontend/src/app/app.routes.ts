@@ -144,6 +144,14 @@ export const routes: Routes = [
         title: 'Estados de pacientes e inscripciones | TalitaCumi',
       },
       {
+        path: 'pagos/comprobantes',
+        canActivate: [permissionGuard],
+        data: { permission: 'comprobante.ver' },
+        loadChildren: () =>
+          import('./pages/pagos/comprobantes/comprobantes.routes').then((m) => m.COMPROBANTES_ROUTES),
+        title: 'Comprobantes | TalitaCumi',
+      },
+      {
         path: 'pagos',
         canActivate: [permissionGuard],
         data: { permission: 'pago.ver' },

@@ -26,6 +26,13 @@ interface BranchDirectoryContract
     public function resumenes(array $sucursalIds): array;
 
     /**
+     * Datos de la sucursal que se imprimen en un comprobante (08.02/RF-002).
+     *
+     * @throws BranchNotFoundException
+     */
+    public function datosComprobante(int $sucursalId): BranchComprobanteResumen;
+
+    /**
      * @throws InactiveBranchException
      * @throws BranchNotFoundException
      */

@@ -77,7 +77,7 @@ app/Modules/Organizacion/
 └── routes-configuracion.php      Configuración (03)
 ```
 
-Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones` y `AgendaTurnos`.
+Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones`, `AgendaTurnos` y `Pagos`.
 
 Reglas de dependencia:
 
@@ -3938,7 +3938,7 @@ Implementación de `docs/08_PAGOS_CAJA/01_registro_pagos_saldos.md` (RF-001 a RF
 ```text
 app/Modules/Pagos/
 ├── Actions/      RegistrarPagoAction, RejectPagoDeletionAction, RegistroPagoResultado
-├── Contracts/    PayableEntityContract (+ Resumen, Stub), ComprobantePagoContract (+ Unavailable),
+├── Contracts/    PayableEntityContract (+ Resumen, Stub), ComprobantePagoContract (implementado por 08.02),
 │                 PagosDelDiaContract (+ Resumen, EloquentPagosDelDia)
 ├── Enums/        TipoEntidadPago, EstadoPago
 ├── Events/       PagoRegistrado
@@ -4031,7 +4031,7 @@ Seeders agregados a `DatabaseSeeder`: `MedioPagoSeeder` (efectivo, QR), `PagosPe
 | Contrato | Implementación | Estado |
 |---|---|---|
 | `PayableEntityContract` | `StubPayableEntityContract` | **Stub**: 503 `MODULO_NO_DISPONIBLE`. Implementación real en 06 (inscripciones, paquetes, entrevistas, diagnósticos) y 10.3 (ventas). |
-| `ComprobantePagoContract` | `UnavailableComprobantePago` | **Stub** hasta 8.2 |
+| `ComprobantePagoContract` | `ComprobanteDisponible` (08.02) | **Real desde 08.02** |
 | `PagosDelDiaContract` | `EloquentPagosDelDia` | Real; consumidor 8.3 pendiente |
 
 Consumidos (reales): `UserBranchAccessContract`, `BranchDirectoryContract::asegurarActiva`, `ParameterReaderContract` (`zona_horaria`, `moneda`, `comprobante.prefijo`, `comprobante.formato`), `TutorDirectoryContract` (`tutoresDePaciente`, `tutorPrincipal`), `AuditRecorderContract::registrarExportacion`.
@@ -4042,7 +4042,7 @@ Sin entidades conectadas, el registro **no crea nada** y responde 503. Las prueb
 
 - **06 — Inscripciones y atenciones:** implementar `PayableEntityContract` (resumen por tipo e id, buscar por paciente/CI/número) y bindearlo en `PagosServiceProvider` o en el provider de 06. Luego reemplazar `StubPagoInscripcionContract`, `StubPagoPaqueteContract` y `StubPagoAtencionContract` por adaptadores que deleguen en Pagos (`estadoPago`, `iniciarRegistroPago`). Cambiar `RegistroPagoInscripcion::$pagoId` a nullable. **Requiere confirmación previa.**
 - **04.04 — Pacientes:** implementar `PatientPaymentStatusContract` con un adaptador en Pacientes que delegue en Pagos. **Requiere confirmación previa; no se tocó 03/04.**
-- **8.2 — Comprobante:** implementar `ComprobantePagoContract::disponible()`, la reimpresión y la leyenda `comprobante.leyenda_no_factura` (RN-008).
+- **8.2 — Comprobante:** implementado en la sección 08.02; `ComprobantePagoContract` ya no es stub.
 - **8.3 — Caja:** consumir `PagosDelDiaContract`; definir si el pago exige caja abierta (hoy no se bloquea).
 - **8.4 — Anulación:** Action que cambie `vigente → anulado` con motivo, usando los campos `anulado_en`, `anulado_por`, `motivo_anulacion`. Debe adquirir el mismo bloqueo `secuencia_pago` de la sucursal. Permiso `pago.anular` lo crea 8.4.
 - **10.3 — Ventas:** habilitar `venta_material`: agregar la FK de `pago.venta_material_id`, quitar el CHECK temporal y `disponibleEnEtapa()`.
@@ -4063,7 +4063,7 @@ El esquema de referencia (`database/talitacumi_schema.sql`) y `database/database
 - Feature `PagoListadoTest`: alcance del listado, whitelist de orden y `per_page`, detalle fuera de alcance, historial con anulados (CA-006, RT-002), pagos del día por medio, CSV con permiso/BOM/límite, catálogo de medios, búsqueda 503 y limitada por alcance.
 - PostgreSQL `PagoConstraintTest`: trigger de inmutabilidad, solo cambios de anulación, FK de medio, CHECK de referencia QR y de entidad única. Se omiten en SQLite.
 
-Ejecución: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bin/phpunit --configuration=phpunit.pgsql.xml --filter=Pagos` (PostgreSQL, 45 pruebas en verde).
+Ejecución de 08.01: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bin/phpunit --configuration=phpunit.pgsql.xml --filter=Pagos` (PostgreSQL). La suite conjunta 08.01+08.02 suma 63 SQLite y 71 PostgreSQL en verde.
 
 ### Checklist RF / RN / CA
 
@@ -4077,9 +4077,9 @@ Ejecución: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bin/phpunit
 | RF-006 Búsqueda de entidad | Parcial | Endpoint y contrato listos; implementación de 06 pendiente (503) |
 | RF-007 Historial por entidad | Completo | Endpoint y modal de registro; ficha de 06 pendiente |
 | RF-008 Listado filtrable | Completo | Filtros, whitelist, paginación; búsqueda por CI pendiente de 06 |
-| RF-009 Detalle | Parcial | Detalle y líneas del grupo; reimpresión pendiente de 8.2 |
+| RF-009 Detalle | Completo | Detalle, líneas y visor de comprobante desde 08.02 |
 | RF-010 Bloqueo por saldo | Completo | Regla pura + lock + tests |
-| RF-011 Comprobante | Stub | `ComprobantePagoContract` (8.2) |
+| RF-011 Comprobante | Implementado en 08.02 | Emisión y PDF en la sección 08.02 |
 | RF-012 Vinculación con caja | Parcial | `PagosDelDiaContract` listo; consumidor 8.3 |
 | RF-013 Venta de materiales | Stub | 503; 10.3 pendiente |
 | RF-014 Acceso por sucursal | Completo | Alcance en listado, detalle, historial, búsqueda y registro |
@@ -4095,7 +4095,7 @@ Ejecución: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bin/phpunit
 | RN-005 Correlativo por sucursal | Completo |
 | RN-006 No se borra | Completo: DELETE 409, modelo y trigger |
 | RN-007 Un pago, una entidad | Completo: CHECK y Action; venta bloqueada |
-| RN-008 Comprobante no fiscal | Pendiente de 8.2 |
+| RN-008 Comprobante no fiscal | Implementado en 08.02 | Leyenda desde parámetro |
 | RN-009 Fecha no futura | Completo |
 | RN-010 Sucursal del pago | Completo: la sucursal sale de la entidad |
 | RN-011 Un pago anulado no cuenta | Completo para saldo; la anulación es de 8.4 |
@@ -4103,7 +4103,7 @@ Ejecución: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bin/phpunit
 | CA | Estado |
 |---|---|
 | CA-001 a CA-007 | Cubiertos por tests |
-| CA-008 Comprobante automático | Parcial: pendiente de 8.2 |
+| CA-008 Comprobante automático | Cubierto por 08.02 |
 | CA-009 Control por sucursal | Cubierto (404 y listado vacío) |
 | CA-010 Bitácora | Cubierto |
 
@@ -4112,7 +4112,7 @@ Ejecución: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bin/phpunit
 | RNF-001 / RNF-002 | Índices y paginación; sin benchmark de 10.000 pagos |
 | RNF-005 Inmutabilidad | Completo |
 | RNF-008 Pasos desde la ficha | Pendiente de la integración en 06 |
-| RNF-010 Exportación | CSV completo; PDF no existe |
+| RNF-010 Exportación | CSV completo; comprobante PDF en 08.02 |
 | RNF-011 Medios configurables | Catálogo y seeder |
 | RNF-012 Bitácora | Completo |
 
@@ -4123,3 +4123,174 @@ Ejecución: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bin/phpunit
 3. **Auditoría del detalle (decisión abierta):** `GET /pagos/{id}` no se audita. Si se decide, usar `registrarConsultaSensible` con fail-closed.
 4. **Fichas de 06 y modal reutilizable:** el modal existe en `/pagos`; la integración en las fichas de salas, paquetes y atenciones depende del punto 1.
 5. **Estado de la entidad:** la lista de estados no pagables (`retirada`, `retirado`, `anulada`, `anulado`) es provisional y debe confirmarla 06.
+
+---
+
+## Módulo 08.02 — Comprobante de pago imprimible
+
+Implementación de `docs/08_PAGOS_CAJA/02_comprobante_pago_imprimible.md` (RF-001 a RF-015, RN-001 a RN-010, CU-01 a CU-03, CA-001 a CA-010). Vive dentro de `App\Modules\Pagos`.
+
+### Qué resuelve
+
+- Emite un comprobante por cada pago, en la **misma transacción** de 08.01, mediante un listener de `PagoRegistrado`.
+- Guarda un snapshot inmutable de lo que se imprime en `comprobante.contenido`.
+- Genera PDF bajo demanda (no guarda PDFs) con dompdf.
+- Controla original vs. reimpresión en `comprobante_entrega`.
+- Emite el comprobante de anulación como Action invocable por 8.4.
+- Lista y busca comprobantes con alcance por sucursal.
+
+### Librería PDF
+
+Instalada: **dompdf/dompdf v3.1.6**. Requiere `ext-dom`, `ext-mbstring`, `ext-gd` (presentes en la imagen) y fuentes DejaVu incluidas. El `vendor` es un volumen; al agregar dependencias hay que reconstruir la imagen:
+
+```bash
+docker compose exec backend composer require dompdf/dompdf
+docker compose build backend
+docker compose up -d backend
+```
+
+El renderer está aislado en `ComprobanteRendererContract`. Si la librería no está disponible, `UnavailableComprobanteRenderer` responde `503 PDF_UNAVAILABLE`; el resto del módulo sigue operativo.
+
+Perfiles: **A5** (default), **A4** y **térmico 80 mm × 200 mm** (`PROPUESTO - VALIDAR`). Configuración en `config/pagos.php` (`comprobante.papel_default`, `papel_termico_alto_mm`, `mostrar_firma`). No hay editor de plantillas.
+
+### Snapshot y logo
+
+Al emitir se guarda en `comprobante.contenido`:
+
+- centro: nombre, dirección, teléfono y logo;
+- sucursal: código, nombre, dirección y teléfono;
+- número correlativo y visible;
+- fecha de pago y fecha de emisión formateadas en `zona_horaria`;
+- paciente y tutor: solo nombres;
+- concepto y período;
+- monto exacto y texto en Bs;
+- medio y referencia manual de QR;
+- usuario que registró;
+- saldo pendiente solo si es mayor a cero;
+- leyenda desde `comprobante.leyenda_no_factura`;
+- moneda.
+
+El logo se **congela** en una copia privada (`storage/app/private/comprobantes/logos`) y el snapshot guarda ruta + hash. Cambiar el logo público no altera reimpresiones. No se guardan CI, diagnóstico ni datos clínicos.
+
+### Numeración
+
+- **Comprobante de pago:** usa el número ya emitido por 08.01 (`pago.numero_correlativo`), y el visible `sucursal_codigo-numero` (`CEN-TC-000001`). No hay una segunda secuencia de pagos.
+- **Comprobante de anulación:** `secuencia_comprobante` por sucursal y tipo, con `insertOrIgnore` + `lockForUpdate` en la transacción; se formatea con `comprobante.prefijo`/`comprobante.formato` y se rotula `CEN-AN-TC-000001`. No se tocó el catálogo de 01.03.
+- Único `(sucursal_id, tipo, numero_correlativo)`.
+- La búsqueda por número normaliza mayúsculas, espacios, prefijo y ceros: `1`, `TC-000001`, `CEN-TC-000001` encuentran el mismo comprobante dentro del alcance.
+
+### Original, reimpresión y anulación
+
+- `GET /api/pagos/comprobantes/{id}/pdf`: primera entrega **original**. Inserta una fila `original` en `comprobante_entrega`; si ya existe → `409 COMPROBANTE_YA_ENTREGADO`.
+- `POST /api/pagos/comprobantes/{id}/reimprimir`: genera el PDF con marca **REIMPRESIÓN** y fecha/hora, inserta la entrega y audita **antes** de devolver el PDF. Si falla la bitácora → `503 AUDIT_UNAVAILABLE` y no se entrega PDF.
+- Si el pago está anulado, el original y sus reimpresiones muestran **ANULADO**. El comprobante de anulación es un documento separado y vinculado al original.
+- `EmitirComprobanteAnulacionAction` exige pago anulado, comprobante original existente y que no haya anulación previa. 8.4 la invocará; su disparo real queda como TODO de 8.4.
+- El frontend conserva el Blob original para reintentos de impresión/descarga; no se pide otra reimpresión por un reintento local.
+
+### Endpoints
+
+Prefijo `/api/pagos/comprobantes`, grupo `api` + `auth:sanctum`.
+
+| Método | Ruta | Componente | Permiso |
+|---|---|---|---|
+| GET | `/` | `ListComprobantesQuery` | `comprobante.listar` |
+| GET | `/buscar?numero=` | `BuscarComprobanteQuery` | `comprobante.ver` |
+| GET | `/por-pago/{pagoId}` | `GetComprobantePorPagoQuery` | `comprobante.ver` |
+| GET | `/{id}` | `GetComprobanteQuery` | `comprobante.ver` |
+| GET | `/{id}/pdf?papel=a5` | `EntregarComprobanteOriginalAction` | `comprobante.ver` |
+| POST | `/{id}/reimprimir?papel=a5` | `ReimprimirComprobanteAction` | `comprobante.reimprimir` |
+| DELETE | `/{id}` | siempre `409 COMPROBANTE_DELETE_NOT_ALLOWED` | `comprobante.ver` |
+
+- PDF: `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="comprobante-{sucursal}-{numero}.pdf"`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.
+- Detalle y búsqueda también con `no-store`.
+- Detalle/PDF de otra sucursal → `404 COMPROBANTE_NOT_FOUND`; listado de sucursal ajena → vacío.
+- No hay endpoint para crear el comprobante de anulación; es una Action para 8.4.
+
+### Permisos
+
+Seeder `ComprobantesPermissionSeeder`, marca `pagos.comprobantes`:
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `comprobante.ver` | sí | sí | sí |
+| `comprobante.reimprimir` | sí | sí | sí |
+| `comprobante.listar` | sí | sí | no |
+| `comprobante.exportar_lote` (reservado) | sí | sí | no |
+
+Seeder de acciones: `EMITIR` (no crítica), `REIMPRIMIR` (no crítica), `EMITIR_ANULACION` (crítica).
+
+`AuditModuleResolver` no mapea `comprobante`; la bitácora guarda `modulo='pagos'` y la entidad cae en la etiqueta fallback “Comprobante”. No se modificó 02. `PermissionCatalog` agrupa por fallback “Comprobante”. Anotado como TODO de 02 si se quiere una etiqueta específica.
+
+### Contratos y conexiones
+
+- `BranchDirectoryContract::datosComprobante(int)` + `BranchComprobanteResumen` (01): código, nombre, dirección, teléfono. Se agregó con tests.
+- `UserDirectoryContract::nombre(int)` (02): nombre para el snapshot. Se agregó con tests.
+- `PayableEntityContract::resumen()` (08.01) entrega `referencia` y `periodo`. La implementación real sigue pendiente de 06/10; en producción 08.01 ya responde 503 sin entidad real, así que no se inventan comprobantes.
+- `ComprobantePagoContract` de 08.01 se bindea a `ComprobanteDisponible` (true si el renderer está operativo).
+- Listener `EmitirComprobantesDesdePago` sobre `PagoRegistrado`: no se modificó `RegistrarPagoAction`; el evento se despacha dentro de la transacción. Se corrieron los tests de 08.01 antes/después.
+
+### Migraciones
+
+- `2026_12_02_000000_create_secuencia_comprobante_table.php`
+- `2026_12_02_000100_create_comprobante_table.php` (incluye trigger PostgreSQL de inmutabilidad)
+- `2026_12_02_000200_create_comprobante_entrega_table.php` (incluye único parcial de original y trigger append-only)
+
+`database.md` y `talitacumi_schema.sql` quedaron sincronizados. No se modificó ninguna tabla existente.
+
+### Tests
+
+- Unit `ComprobanteRulesTest`: normalización de número, dinero, fechas, filename y view-model con marcas.
+- Feature `ComprobanteEmisionTest`: 1 comprobante por pago, combinado, replay idempotente, snapshot estable ante cambios de centro/sucursal/paciente, logo congelado, saldo a cuenta.
+- Feature `ComprobantePdfTest`: PDF `%PDF`, original único, 409, reimpresión auditada, fail-closed 503, no-store, alcance, por-pago.
+- Feature `ComprobanteAnulacionTest`: vínculo al original, número de anulación, auditoría crítica, pago vigente y duplicado.
+- Feature `ComprobanteListadoTest`: listado admin, recepción denegada, búsqueda por número/ceros/prefijo, DELETE 409, filtros.
+- PostgreSQL `ComprobanteConstraintTest`: trigger de inmutabilidad, único de original y único por pago/tipo; se omiten en SQLite.
+
+Ejecución:
+```bash
+php artisan test --filter=Pagos          # 63 passed, 8 skipped (solo PostgreSQL)
+php vendor/bin/phpunit --configuration=phpunit.pgsql.xml --filter=Pagos  # 71 passed
+```
+
+Suite completa final (SQLite): **1351 passed, 14 skipped, 0 failed (6478 assertions)**. Los 14 skipped son pruebas PostgreSQL-only. `npm run build` del frontend pasa sin errores.
+
+### Checklist RF / RN
+
+| RF | Estado | Evidencia / pendiente |
+|---|---|---|
+| 08.02/RF-001 Generación automática | Implementado | Listener en `PagoRegistrado`, misma transacción. |
+| RF-002 Datos del comprobante | Implementado | Snapshot completo; concepto/período real depende de 06/10. |
+| RF-003 Leyenda no fiscal | Implementado | Parámetro `comprobante.leyenda_no_factura`. |
+| RF-004 PDF A5/A4 | Implementado | dompdf; A5/A4/térmico. |
+| RF-005 Impresión y descarga | Implementado | Visor Blob, iframe, descarga; sin token en URL. |
+| RF-006 Reimpresión con marca | Implementado | `POST /reimprimir`, marca y fecha. |
+| RF-007 Bitácora de reimpresión | Implementado | Listener fail-closed antes del PDF. |
+| RF-008 Listado | Implementado | Admin/Superadmin; filtros y paginación. |
+| RF-009 Búsqueda por número | Implementado | Normalización y alcance. |
+| RF-010 Comprobante de anulación | Action implementada; disparo real pendiente de 8.4 | Tests con pago anulado por factory. |
+| RF-011 Marca ANULADO | Implementado | Se aplica al original/reimpresión según estado del pago. |
+| RF-012 Acceso por sucursal | Implementado | 404 fuera de alcance; listados filtrados. |
+| RF-013 Datos del centro configurables | Implementado | Parámetros de 01.03; logo congelado. |
+| RF-014 Pago a cuenta | Implementado | Saldo solo si > 0. |
+| RF-015 Exportación masiva | **Diferido** | Permiso reservado; sin endpoint/botón. |
+
+| RN | Estado |
+|---|---|
+| RN-001 Un comprobante por pago | Implementado; único `(tipo,pago_id)`. |
+| RN-002 No es factura | Implementado; leyenda desde parámetro. |
+| RN-003 Reimpresión marcada | Implementado; marca + fecha + bitácora. |
+| RN-004 Comprobante de anulación | Action y vínculo; 8.4 pendiente de disparo. |
+| RN-005 Marca ANULADO | Implementado. |
+| RN-006 Sin eliminación | Implementado; DELETE 409, modelo y trigger. |
+| RN-007 Datos del centro configurables | Implementado. |
+| RN-008 Numeración por sucursal | Pago usa número de 08.01; anulación con contador propio. |
+| RN-009 Pago a cuenta con saldo | Implementado. |
+| RN-010 Acceso por sucursal | Implementado. |
+
+### Pendientes y riesgos
+
+1. **8.4:** debe invocar `EmitirComprobanteAnulacionAction` dentro de su transacción de anulación; hoy no existe el disparo real.
+2. **06/10:** `PayableEntityContract` sigue en stub; producción de 08.01 y, por tanto, emisión de comprobantes, queda bloqueada hasta conectar entidades reales. Los tests usan el doble de 08.01.
+3. **RF-015:** lote PDF diferido por costo; se puede implementar con tope 100 y auditoría.
+4. **Rendimiento:** se midió generación/reimpresión manualmente en desarrollo con dompdf: **~0,20 s** para el original A5 y **~0,21 s** para reimpresión A4/térmico (HTTP local, sin carga concurrente); no hay benchmark formal con 500 comprobantes/día.
+5. **Etiquetas de 02:** `comprobante` no está mapeado en `AuditModuleResolver` ni `PermissionCatalog`; se usan fallbacks sin tocar 02.

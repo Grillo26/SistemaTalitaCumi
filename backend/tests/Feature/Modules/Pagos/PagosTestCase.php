@@ -3,6 +3,7 @@
 namespace Tests\Feature\Modules\Pagos;
 
 use App\Modules\Pagos\Contracts\PayableEntityContract;
+use App\Modules\Pagos\Models\Comprobante;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -93,5 +94,22 @@ abstract class PagosTestCase extends PaquetesSesionesTestCase
     {
         $admin = $this->actingAsRole('administracion');
         $this->withBranch($admin, $escenario['branch']);
+    }
+
+    protected function comprobanteDePago(int $pagoId): Comprobante
+    {
+        return Comprobante::query()
+            ->where('tipo', 'pago')
+            ->where('pago_id', $pagoId)
+            ->firstOrFail();
+    }
+
+    protected function bitacoraComprobantes(): Collection
+    {
+        return DB::table('bitacora')
+            ->where('modulo', 'pagos')
+            ->where('entidad', 'comprobante')
+            ->orderBy('id')
+            ->get();
     }
 }

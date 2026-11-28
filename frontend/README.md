@@ -1886,3 +1886,48 @@ Acciones reutilizadas: `POST /api/agenda-turnos/cambios-turnos/turnos/{id}/repro
 **Permisos:** `pago.ver` para el listado y el detalle; `pago.registrar` para el bloque de registro; `pago.autorizar_fecha_futura` para fechas futuras; `pago.exportar` para CSV.
 
 **Estado:** registro, listado, detalle, exportación y modal implementados contra la API real. Pendientes: entidades reales de 06 (búsqueda y registro desde el listado), integración del modal en las fichas de 06, reimpresión de comprobante (8.2) y anulación (8.4).
+
+### 41. Comprobante de pago imprimible (08.02)
+
+**Rutas:** `/pagos/comprobantes` con carga diferida y `permissionGuard` `comprobante.ver`.
+**Sidebar:** grupo `Pagos y caja` → `Pagos` (`pago.ver`) y `Comprobantes` (`comprobante.ver`).
+
+**Archivos:**
+
+- `src/app/pages/pagos/comprobantes/comprobantes.routes.ts`
+- `src/app/pages/pagos/comprobantes/comprobantes.page.ts` / `.html` (búsqueda y listado)
+- `src/app/pages/pagos/comprobantes/comprobante-viewer.component.ts` / `.html` (visor reutilizable)
+- `src/app/pages/pagos/comprobantes/comprobantes.service.ts` y `comprobantes.models.ts`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/pagos/comprobantes` | Listado por período (solo `comprobante.listar`) |
+| GET | `/api/pagos/comprobantes/buscar?numero=` | Búsqueda por número |
+| GET | `/api/pagos/comprobantes/por-pago/{pagoId}` | Comprobantes de un pago |
+| GET | `/api/pagos/comprobantes/{id}` | Detalle |
+| GET | `/api/pagos/comprobantes/{id}/pdf?papel=a5` | Primera entrega original |
+| POST | `/api/pagos/comprobantes/{id}/reimprimir?papel=a5` | Reimpresión auditada |
+| DELETE | `/api/pagos/comprobantes/{id}` | Siempre 409 |
+
+**Visor `app-comprobante-viewer`:**
+
+- Descarga el PDF como `Blob` con `HttpClient`; el interceptor adjunta el token. **Nunca** se pone el token en la URL.
+- Crea un object URL, lo usa en un `iframe` con `DomSanitizer` solo para blobs propios y lo revoca al cerrar.
+- Imprimir usa el `iframe`; no `window.print()` sobre la página.
+- Conserva el blob original de la sesión para reintentos de impresión/descarga; al reabrir desde el listado usa la reimpresión auditada.
+- Si el original ya fue entregado (`409 COMPROBANTE_YA_ENTREGADO`), cambia a reimpresión.
+- Selector A5/A4/térmico 80 mm (perfil térmico PROPUESTO - VALIDAR).
+- Conserva el estado ante errores 403/404/409/503; `503 AUDIT_UNAVAILABLE` no entrega PDF y `503 PDF_UNAVAILABLE` muestra “PDF no disponible”.
+- Sin botones de correo/WhatsApp, sin PDF mock.
+
+**Integración con 08.01:**
+
+- El modal de registro de 08.01 emite el resultado con los IDs de las líneas; la página abre el visor con **todos** los comprobantes del pago (combinado incluido).
+- El detalle del pago tiene “Ver comprobante”; el visor usa `por-pago` y decide original/reimpresión.
+- El frontend de 08.01 ya no muestra el aviso fijo de “disponible con 8.2”.
+
+**Permisos:** `comprobante.ver` para acceder, buscar y ver PDFs; `comprobante.reimprimir` para reimprimir; `comprobante.listar` para el listado por período; `comprobante.exportar_lote` reservado (sin lote en esta etapa). Recepción ve/busca/reimprime; Administración además lista.
+
+**Estado:** emisión, visor, original, reimpresión, búsqueda, listado y marca ANULADO implementados. Pendientes: disparo real del comprobante de anulación por 8.4, lote RF-015 e integración de entidades reales de 06/10 para que existan pagos en producción.

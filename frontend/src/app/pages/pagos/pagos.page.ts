@@ -20,11 +20,13 @@ import {
   PagoEntidadResumen,
   PagoListParams,
   PagoMedio,
+  PagoRegistroResultado,
   PagoRow,
   formatBs,
   formatFecha,
 } from './pagos.models';
 import { PagoRegistroModalComponent } from './pago-registro-modal.component';
+import { ComprobanteViewerComponent } from './comprobantes/comprobante-viewer.component';
 import { PagosService } from './pagos.service';
 
 /**
@@ -46,6 +48,7 @@ import { PagosService } from './pagos.service';
     SelectFieldComponent,
     InscripcionDateInputComponent,
     PagoRegistroModalComponent,
+    ComprobanteViewerComponent,
     ...TABLE_IMPORTS,
   ],
   templateUrl: './pagos.page.html',
@@ -84,6 +87,8 @@ export class PagosPageComponent implements OnInit {
   readonly buscarError = signal<string | null>(null);
 
   readonly registroEntidad = signal<PagoEntidadResumen | null>(null);
+  readonly viewerOpen = signal(false);
+  readonly viewerPagoIds = signal<number[]>([]);
 
   filters: PagoListParams & { numero: string; medio_pago: string; estado: string } = {
     periodo_desde: '',
@@ -193,10 +198,22 @@ export class PagosPageComponent implements OnInit {
     this.registroEntidad.set(entidad);
   }
 
-  onRegistered(): void {
+  onRegistered(resultado: PagoRegistroResultado): void {
     this.registroEntidad.set(null);
+    this.viewerPagoIds.set(resultado.lineas.map((linea) => linea.id));
+    this.viewerOpen.set(true);
     this.toast.success('Pago registrado', 'El saldo y el listado se actualizaron.');
     this.load();
+  }
+
+  openComprobante(pagoId: number): void {
+    this.viewerPagoIds.set([pagoId]);
+    this.viewerOpen.set(true);
+  }
+
+  closeViewer(): void {
+    this.viewerOpen.set(false);
+    this.viewerPagoIds.set([]);
   }
 
   exportar(): void {

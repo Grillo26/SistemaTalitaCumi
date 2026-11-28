@@ -93,5 +93,7 @@ class DatabaseSeeder extends Seeder
         $this->call(MedioPagoSeeder::class);
         $this->call(PagosPermissionSeeder::class);
         $this->call(PagosAccionAuditadaSeeder::class);
+        $this->call(ComprobantesPermissionSeeder::class);
+        $this->call(ComprobantesAccionAuditadaSeeder::class);
     }
 }

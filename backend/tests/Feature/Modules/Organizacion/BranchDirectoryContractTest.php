@@ -54,6 +54,25 @@ final class BranchDirectoryContractTest extends OrganizacionTestCase
         app(BranchDirectoryContract::class)->asegurarActiva(999999);
     }
 
+    public function test_directory_returns_receipt_data_with_address_and_phone(): void
+    {
+        $branch = Branch::factory()->create([
+            'codigo' => 'CEN',
+            'nombre' => 'Sucursal Centro',
+            'direccion' => 'Calle 1',
+            'telefono' => '71234567',
+            'activo' => true,
+        ]);
+
+        $datos = app(BranchDirectoryContract::class)->datosComprobante($branch->id);
+
+        $this->assertSame('CEN', $datos->codigo);
+        $this->assertSame('Sucursal Centro', $datos->nombre);
+        $this->assertSame('Calle 1', $datos->direccion);
+        $this->assertSame('71234567', $datos->telefono);
+        $this->assertTrue($datos->activo);
+    }
+
     public function test_application_uses_single_currency_and_timezone(): void
     {
         $this->assertTrue(BranchOperationalContextRule::matches(

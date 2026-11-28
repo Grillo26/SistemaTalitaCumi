@@ -22,7 +22,8 @@ final class PagoAbilities
             'authorize_future' => $user->can(PagoPermission::AUTHORIZE_FUTURE),
             'export' => $user->can(PagoPermission::EXPORT),
             'delete' => false,
-            'reprint' => app(ComprobantePagoContract::class)->disponible(),
+            'reprint' => $user->can(ComprobantePermission::VIEW)
+                && app(ComprobantePagoContract::class)->disponible(),
             'payable_entities' => app(PayableEntityContract::class)->disponible(),
         ];
     }

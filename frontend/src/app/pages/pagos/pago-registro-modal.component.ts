@@ -15,6 +15,7 @@ import {
   PagoMedio,
   PagoRegistroLinea,
   PagoRegistroPayload,
+  PagoRegistroResultado,
   formatBs,
 } from './pagos.models';
 import { PagosService } from './pagos.service';
@@ -49,7 +50,7 @@ export class PagoRegistroModalComponent implements OnChanges {
   @Input({ required: true }) entidadId!: number;
   @Input() puedeFutura = false;
   @Output() closed = new EventEmitter<void>();
-  @Output() registered = new EventEmitter<void>();
+  @Output() registered = new EventEmitter<PagoRegistroResultado>();
 
   readonly historial = signal<PagoHistorial | null>(null);
   readonly historialError = signal<string | null>(null);
@@ -133,10 +134,10 @@ export class PagoRegistroModalComponent implements OnChanges {
     this.submitting.set(true);
 
     this.pagos.registrar(payload).subscribe({
-      next: () => {
+      next: (response) => {
         this.submitting.set(false);
         this.toast.success('Pago registrado', 'El pago quedó registrado con su número correlativo.');
-        this.registered.emit();
+        this.registered.emit(response.data);
         this.closed.emit();
       },
       error: (error: PagoApiError) => {

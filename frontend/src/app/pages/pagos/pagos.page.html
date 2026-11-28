@@ -273,7 +273,10 @@
         </div>
       }
 
-      <app-alert variant="info" title="Comprobante" message="La reimpresión del comprobante estará disponible con el módulo 8.2." />
+      <app-alert variant="info" title="Comprobante" message="El comprobante se abre en el visor. Si el original ya fue entregado, se reimprime con marca y auditoría." />
+      @if (abilities().reprint) {
+        <button app-button variant="outline" type="button" (click)="openComprobante(pago.id)">Ver comprobante</button>
+      }
     }
   </div>
   <div modal-footer class="flex justify-end">
@@ -288,6 +291,15 @@
     [entidadId]="entidad.id"
     [puedeFutura]="abilities().authorize_future"
     (closed)="registroEntidad.set(null)"
-    (registered)="onRegistered()"
+    (registered)="onRegistered($event)"
+  />
+}
+
+@if (viewerOpen()) {
+  <app-comprobante-viewer
+    [open]="true"
+    [pagoIds]="viewerPagoIds()"
+    modo="original"
+    (closed)="closeViewer()"
   />
 }

@@ -1816,6 +1816,53 @@ Timestamps: `created_at`, `updated_at`.
 | `grupo_pago_id` | `uuid` |  | índice |
 | `created_at` | `timestamptz` |  | `DEFAULT now()` |
 
+#### `comprobante` — Comprobantes de pago y anulación
+
+*Documento.* Snapshot inmutable de lo que se imprime. No guarda PDFs; el PDF se genera bajo demanda. Un comprobante de pago por pago; uno de anulación por pago. El original y las reimpresiones se registran en `comprobante_entrega`.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `tipo` | `varchar(20)` |  | `CHECK ('pago','anulacion')` |  |
+| `pago_id` | `bigint` |  | `FK → pago` |  |
+| `comprobante_origen_id` | `bigint` | sí | `FK → comprobante` | Obligatorio para anulación |
+| `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
+| `paciente_id` | `bigint` |  | `FK → paciente` |  |
+| `numero_correlativo` | `varchar(30)` |  | `UNIQUE (sucursal_id,tipo,numero_correlativo)` | Formateado (`TC-000001`) |
+| `numero_visible` | `varchar(80)` |  |  | `CEN-TC-000001` o `CEN-AN-TC-000001` |
+| `fecha_emision` | `timestamptz` |  |  | UTC |
+| `usuario_emision_id` | `bigint` |  | `FK → users` |  |
+| `contenido` | `jsonb` |  |  | Snapshot de impresión |
+| `created_at` | `timestamptz` |  |  |  |
+
+`UNIQUE (tipo, pago_id)`: un comprobante de pago y uno de anulación por pago.
+Índices: `(sucursal_id, fecha_emision)`, `(paciente_id, fecha_emision)`, `(numero_visible)`.
+Trigger `tg_comprobante_inmutable` (PostgreSQL): bloquea UPDATE y DELETE. El modelo también lanza `LogicException`.
+
+`contenido` guarda solo lo que se imprime: centro, sucursal, número, fechas formateadas, nombres de paciente/tutor, concepto, período, monto y saldo formateados, medio, usuario, leyenda, moneda y logo congelado. Para anulación agrega `anulacion` (motivo, fecha, usuario) y `original` (número y fecha). **No** guarda CI, diagnóstico ni datos clínicos.
+
+#### `comprobante_entrega` — Entregas original/reimpresión
+
+*Historial (solo inserción).* Permite que el comprobante sea 100 % inmutable y saber si el original ya se entregó.
+
+| Columna | Tipo | Null | Restricciones |
+|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |
+| `comprobante_id` | `bigint` |  | `FK → comprobante` |
+| `tipo` | `varchar(20)` |  | `CHECK ('original','reimpresion')` |
+| `usuario_id` | `bigint` |  | `FK → users` |
+| `entregado_en` | `timestamptz` |  |  |
+| `ip` | `varchar(45)` | sí |  |
+| `created_at` | `timestamptz` |  |  |
+
+Único parcial `(comprobante_id) WHERE tipo='original'`; múltiples reimpresiones. Trigger append-only en PostgreSQL.
+
+#### `secuencia_comprobante` — Contador de anulación
+
+*Configuración.* Último número de comprobante de anulación por sucursal. El comprobante de pago usa el número del pago.
+
+`PRIMARY KEY (sucursal_id, tipo)`. `tipo` solo `anulacion`. `ultimo_numero int DEFAULT 0 CHECK >= 0`. Se incrementa con `lockForUpdate` en la transacción del comprobante.
+
 #### `caja` — Caja diaria
 
 *Documento.* Una caja abierta por sucursal y día.
