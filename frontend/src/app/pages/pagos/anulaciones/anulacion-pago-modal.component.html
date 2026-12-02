@@ -1,0 +1,124 @@
+<app-modal
+  [open]="open"
+  title="Anular pago"
+  subtitle="La anulación deja el pago marcado como ANULADO y ajusta el saldo y la caja."
+  size="lg"
+  (closed)="close()"
+>
+  <div modal-body class="space-y-4">
+    @if (loading()) {
+      <p class="text-sm text-gray-500 dark:text-gray-400">Calculando el efecto de la anulación…</p>
+    } @else if (preview(); as p) {
+      @if (formError(); as message) {
+        <app-alert variant="error" title="No se pudo anular" [message]="message" />
+      }
+
+      @if (p.efecto?.bloqueo; as bloqueo) {
+        <app-alert
+          variant="error"
+          title="Anulación bloqueada"
+          [message]="bloqueo.mensaje + (bloqueo.accion_sugerida === 'REABRIR_CAJA' ? ' Solicitá la reapertura de la caja en Caja diaria.' : '')"
+        />
+      }
+
+      @if (p.advertencia_grupo; as advertencia) {
+        <app-alert variant="warning" title="Pago combinado" [message]="advertencia" />
+      }
+
+      <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ p.pago.numero_comprobante }}</p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              {{ p.pago.paciente_nombre }} · {{ formatFecha(p.pago.fecha_pago) }} · {{ p.pago.medio_pago }}
+            </p>
+          </div>
+          <app-badge color="warning" variant="light" size="sm">Vista previa</app-badge>
+        </div>
+
+        @if (p.efecto; as efecto) {
+          <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt class="text-gray-500 dark:text-gray-400">Saldo antes</dt>
+              <dd class="font-semibold text-gray-800 dark:text-white/90">{{ formatBs(efecto.saldo_antes) }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500 dark:text-gray-400">Saldo después</dt>
+              <dd class="font-semibold text-gray-800 dark:text-white/90">{{ formatBs(efecto.saldo_despues) }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500 dark:text-gray-400">Monto a anular</dt>
+              <dd class="font-medium text-gray-800 dark:text-white/90">{{ formatBs(efecto.monto) }} · {{ efecto.medio_pago }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500 dark:text-gray-400">Caja de imputación</dt>
+              <dd class="flex flex-wrap items-center gap-2 font-medium text-gray-800 dark:text-white/90">
+                <span>{{ formatFecha(efecto.fecha_imputacion) }} · {{ efecto.caja_estado_label }}</span>
+                @if (efecto.es_ajuste) {
+                  <app-badge color="warning" variant="light" size="sm">Ajuste por anulación</app-badge>
+                }
+              </dd>
+            </div>
+          </dl>
+
+          @if (efecto.caja_estado === 'sin_caja') {
+            <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+              Todavía no hay una caja abierta para esa fecha. El ajuste quedará reflejado cuando se abra o se consulte la caja.
+            </p>
+          }
+        }
+      </div>
+
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo *</label>
+        <app-select-field
+          [options]="motivosOptions()"
+          [value]="motivoId()"
+          placeholder="Seleccioná el motivo"
+          ariaLabel="Motivo de anulación"
+          (valueChange)="motivoId.set($event)"
+        />
+        @if (fieldErrors()['motivo_id']; as error) {
+          <p class="mt-1 text-xs text-error-500">{{ error }}</p>
+        }
+      </div>
+
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+          Observaciones @if (requiereObservaciones()) { <span class="text-error-500">*</span> }
+        </label>
+        <textarea
+          app-textarea
+          rows="3"
+          [ngModel]="observaciones()"
+          (ngModelChange)="observaciones.set($event)"
+          placeholder="Detalle opcional. Para “Otro” es obligatorio."
+        ></textarea>
+        @if (fieldErrors()['observaciones']; as error) {
+          <p class="mt-1 text-xs text-error-500">{{ error }}</p>
+        }
+      </div>
+
+      <app-alert
+        variant="warning"
+        title="La anulación no devuelve dinero"
+        message="Registra el efecto contable y de caja. La devolución física, si corresponde, se gestiona fuera del sistema."
+      />
+
+      <p class="text-xs text-gray-500 dark:text-gray-400">
+        El comprobante original quedará marcado como ANULADO y se emitirá un comprobante de anulación vinculado.
+      </p>
+    } @else if (!formError()) {
+      <p class="text-sm text-gray-500 dark:text-gray-400">No se pudo cargar la vista previa.</p>
+    }
+  </div>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="close()">
+      Cancelar
+    </button>
+    <button app-button variant="destructive" type="button" [disabled]="!puedeConfirmar()" (click)="confirmar()">
+      {{ submitting() ? 'Anulando…' : 'Anular pago' }}
+    </button>
+  </div>
+</app-modal>

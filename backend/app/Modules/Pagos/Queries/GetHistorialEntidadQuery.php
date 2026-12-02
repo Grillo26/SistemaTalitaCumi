@@ -35,9 +35,14 @@ final class GetHistorialEntidadQuery
         }
 
         $pagos = Pago::query()
+            ->leftJoin('caja', function ($join): void {
+                $join->on('caja.sucursal_id', '=', 'pago.sucursal_id')
+                    ->on('caja.fecha', '=', 'pago.fecha_pago');
+            })
+            ->select(['pago.*', 'caja.id as caja_id', 'caja.estado as caja_estado'])
             ->porEntidad($tipo, $entidadId)
-            ->orderBy('fecha_pago')
-            ->orderBy('id')
+            ->orderBy('pago.fecha_pago')
+            ->orderBy('pago.id')
             ->get();
 
         $pagado = '0.00';

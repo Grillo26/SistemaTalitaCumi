@@ -152,6 +152,29 @@ export const routes: Routes = [
         title: 'Comprobantes | TalitaCumi',
       },
       {
+        path: 'pagos/anulaciones',
+        canActivate: [permissionGuard],
+        data: { permission: 'anulacion.ver' },
+        loadChildren: () =>
+          import('./pages/pagos/anulaciones/anulaciones.routes').then((m) => m.ANULACIONES_ROUTES),
+        title: 'Anulaciones de pagos | TalitaCumi',
+      },
+      {
+        path: 'pagos/caja/cierres',
+        canActivate: [permissionGuard],
+        data: { permission: 'caja.ver' },
+        loadChildren: () =>
+          import('./pages/pagos/caja/cierres/cierres.routes').then((m) => m.CAJA_CIERRES_ROUTES),
+        title: 'Cierres de caja | TalitaCumi',
+      },
+      {
+        path: 'pagos/caja',
+        canActivate: [permissionGuard],
+        data: { permission: 'caja.ver' },
+        loadChildren: () => import('./pages/pagos/caja/caja.routes').then((m) => m.CAJA_ROUTES),
+        title: 'Caja diaria | TalitaCumi',
+      },
+      {
         path: 'pagos',
         canActivate: [permissionGuard],
         data: { permission: 'pago.ver' },

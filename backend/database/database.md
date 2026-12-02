@@ -538,6 +538,24 @@ erDiagram
         varchar estado
         text motivo_anulacion
     }
+    motivo_anulacion {
+        bigint id PK
+        varchar codigo UK
+        varchar nombre
+        boolean requiere_observacion
+        boolean activo
+    }
+    pago_anulacion {
+        bigint id PK
+        bigint pago_id UK
+        bigint motivo_id FK
+        bigint usuario_id FK
+        date fecha_imputacion
+        boolean es_ajuste
+        bigint caja_id FK
+        numeric saldo_antes
+        numeric saldo_despues
+    }
     caja {
         bigint id PK
         bigint sucursal_id FK
@@ -546,12 +564,34 @@ erDiagram
         numeric monto_contado
         numeric diferencia
         varchar estado
+        int version
+    }
+    caja_gasto_motivo {
+        bigint id PK
+        varchar codigo UK
+        varchar nombre
+        boolean activo
     }
     caja_gasto {
         bigint id PK
         bigint caja_id FK
         varchar motivo
+        varchar motivo_codigo FK
         numeric monto
+        varchar estado
+    }
+    caja_cierre {
+        bigint id PK
+        bigint caja_id FK
+        int version
+        bigint reemplaza_a_id FK
+        jsonb contenido
+        numeric diferencia
+    }
+    caja_cierre_entrega {
+        bigint id PK
+        bigint cierre_id FK
+        varchar tipo
     }
     plan_cuotas {
         bigint id PK
@@ -585,8 +625,14 @@ erDiagram
     atencion_entrevista |o--o{ pago : "cancela"
     atencion_diagnostico |o--o{ pago : "cancela"
     venta_material |o--o{ pago : "cancela"
+    pago ||--o| pago_anulacion : "se anula"
+    motivo_anulacion ||--o{ pago_anulacion : "motiva"
+    caja |o--o{ pago_anulacion : "imputa"
     sucursal ||--o{ caja : "abre"
     caja ||--o{ caja_gasto : "registra"
+    caja_gasto_motivo ||--o{ caja_gasto : "clasifica"
+    caja ||--o{ caja_cierre : "cierra"
+    caja_cierre ||--o{ caja_cierre_entrega : "entrega acta"
     plan_cuotas ||--o{ cuota : "contiene"
     cuota ||--o{ cuota_pago : "pagada con"
     pago ||--o{ cuota_pago : "aplica a"
@@ -1796,6 +1842,56 @@ CHECK de PostgreSQL: exactamente una entidad vinculada; `venta_material_id IS NU
 Trigger `tg_pago_inmutable` (PostgreSQL): bloquea `DELETE` y cualquier `UPDATE` distinto de `vigente → anulado` sobre las columnas financieras.
 Timestamps: `created_at`, `updated_at`.
 
+La anulación 1:1 vive en `pago_anulacion`; `pago` conserva el estado y los campos de anulación (8.4).
+
+#### `motivo_anulacion` — Catálogo de motivos de anulación
+
+*Configuración.* Catálogo cerrado y configurable (08.04/RF-002, RNF-011). No se elimina: se activa o desactiva. Los códigos son estables y `pago_anulacion` conserva un snapshot del código y del nombre.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `codigo` | `varchar(30)` |  | `UNIQUE` | `error_monto`, `error_medio`, `cobro_duplicado`, `qr_no_acreditado`, `cheque_sin_fondo`, `otro` |
+| `nombre` | `varchar(100)` |  |  |  |
+| `descripcion` | `text` | sí |  |  |
+| `requiere_observacion` | `boolean` |  | `DEFAULT false` | `otro` = true (PROPUESTO - VALIDAR) |
+| `activo` | `boolean` |  | `DEFAULT true` |  |
+| `orden` | `smallint` |  | `DEFAULT 0` |  |
+| `created_at` / `updated_at` | `timestamptz` |  |  |  |
+
+Seeder `MotivoAnulacionSeeder`, idempotente por código. **No** siembra `devolucion_material`: depende de 10.3.
+
+#### `pago_anulacion` — Anulación 1:1 de un pago
+
+*Documento.* Registro inmutable de la anulación (08.04/RF-001, RF-009, RF-016, RN-005, RN-011). El pago conserva `estado='anulado'` y sus columnas de anulación; esta tabla agrega motivo del catálogo, observaciones, snapshots de saldo y la imputación a caja.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `pago_id` | `bigint` |  | `FK → pago`, `UNIQUE` | Respaldo de RF-011 |
+| `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
+| `paciente_id` | `bigint` |  | `FK → paciente` |  |
+| `paciente_codigo_snapshot` | `varchar(30)` | sí |  | Código del paciente para exportar sin nombre |
+| `motivo_id` | `bigint` |  | `FK → motivo_anulacion` |  |
+| `motivo_codigo_snapshot` | `varchar(30)` |  |  |  |
+| `motivo_nombre_snapshot` | `varchar(100)` |  |  |  |
+| `observaciones` | `text` | sí |  | Obligatorias solo si el motivo lo exige |
+| `usuario_id` | `bigint` |  | `FK → users` |  |
+| `usuario_nombre_snapshot` | `varchar(255)` |  |  |  |
+| `anulado_en` | `timestamptz` |  |  | UTC |
+| `fecha_imputacion` | `date` |  |  | Caja a la que se atribuye |
+| `es_ajuste` | `boolean` |  | `DEFAULT false` | Anulación de un día cerrado imputada a hoy |
+| `caja_id` | `bigint` | sí | `FK → caja` | NULL si la caja todavía no existe |
+| `caja_estado_snapshot` | `varchar(20)` |  | `CHECK ('sin_caja','abierta','cerrada')` |  |
+| `saldo_antes` | `numeric(12,2)` |  | `CHECK >= 0` |  |
+| `saldo_despues` | `numeric(12,2)` |  | `CHECK >= 0` |  |
+| `created_at` | `timestamptz` |  | `DEFAULT now()` |  |
+
+Índices: `UNIQUE(pago_id)`, `(sucursal_id, anulado_en)`, `(sucursal_id, fecha_imputacion)`, `(motivo_id)`, `(paciente_id, anulado_en)`, `(usuario_id)`.
+Trigger `tg_pago_anulacion_inmutable` (PostgreSQL): bloquea `UPDATE` y `DELETE`. El modelo también lanza `LogicException`.
+
+La caja se atribuye por `fecha_imputacion`: la fecha del pago si su caja no existe o está abierta; el día actual si está cerrada. Si la caja destino también está cerrada, la anulación responde `409 CASH_CLOSED`.
+
 #### `secuencia_pago` — Secuencia de pagos por sucursal
 
 *Configuración.* Último número usado por sucursal. Lo incrementa la Action dentro de la transacción del pago, con `SELECT … FOR UPDATE`. No es una secuencia de PostgreSQL: una secuencia deja huecos al revertir.
@@ -1865,40 +1961,112 @@ Trigger `tg_comprobante_inmutable` (PostgreSQL): bloquea UPDATE y DELETE. El mod
 
 #### `caja` — Caja diaria
 
-*Documento.* Una caja abierta por sucursal y día.
+*Documento.* Una caja por sucursal y día. Es el ciclo operativo actual; los cierres históricos viven en `caja_cierre`.
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
 | `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
-| `fecha` | `date` |  | `DEFAULT CURRENT_DATE` |  |
-| `monto_inicial` | `numeric(12,2)` |  | `DEFAULT 0` |  |
-| `monto_contado` | `numeric(12,2)` | sí |  |  |
-| `diferencia` | `numeric(12,2)` | sí |  |  |
+| `fecha` | `date` |  |  | Día local en `zona_horaria` |
+| `monto_inicial` | `numeric(12,2)` |  | `DEFAULT 0`, `CHECK >= 0` | Inmutable |
+| `monto_contado` | `numeric(12,2)` | sí | `CHECK >= 0` | Último cierre |
+| `diferencia` | `numeric(12,2)` | sí |  | `contado - esperado` |
 | `estado` | `varchar(20)` |  | `DEFAULT 'abierta'`, `CHECK IN ('abierta','cerrada')` |  |
-| `abierta_por` | `bigint` |  | `FK → usuario` |  |
-| `cerrada_por` | `bigint` | sí | `FK → usuario` |  |
-| `abierta_en` | `timestamptz` |  | `DEFAULT now()` |  |
+| `version` | `integer` |  | `DEFAULT 1`, `CHECK >= 1` | Bloqueo optimista de cierre/reapertura |
+| `abierta_por` | `bigint` |  | `FK → users` | Inmutable |
+| `cerrada_por` | `bigint` | sí | `FK → users` |  |
+| `abierta_en` | `timestamptz` |  | `DEFAULT now()` | Inmutable |
 | `cerrada_en` | `timestamptz` | sí |  |  |
-| `observaciones` | `text` | sí |  |  |
+| `reabierta_por` | `bigint` | sí | `FK → users` |  |
+| `reabierta_en` | `timestamptz` | sí |  |  |
+| `reapertura_motivo` | `text` | sí |  | Motivo de la última reapertura |
+| `observaciones` | `text` | sí |  | Observaciones del último cierre |
 
-`UNIQUE (sucursal_id, fecha)`. Timestamps: `created_at`, `updated_at`.
+`UNIQUE (sucursal_id, fecha)` (RN-001). Sin `created_at`/`updated_at`. Trigger `tg_caja_inmutable`: bloquea `DELETE` y cambios de sucursal, fecha, monto inicial y datos de apertura.
+
+#### `caja_gasto_motivo` — Catálogo de motivos de gasto
+
+*Catálogo.* Motivos configurables de gastos menores (RNF-011). Seeder idempotente con limpieza, movilidad, insumos y otros. Sin CRUD en 08.03.
+
+| Columna | Tipo | Null | Restricciones |
+|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |
+| `codigo` | `varchar(30)` |  | `UNIQUE` |
+| `nombre` | `varchar(100)` |  |  |
+| `activo` | `boolean` |  | `DEFAULT true` |
+| `orden` | `smallint` |  | `DEFAULT 0` |
+
+Timestamps: `created_at`, `updated_at`.
 
 #### `caja_gasto` — Gastos menores de caja
 
-*Detalle.* Gastos del día con motivo, monto y comprobante opcional.
+*Detalle.* Gastos del día con motivo de catálogo + texto, monto y referencia textual opcional. No se editan ni se borran: se anulan con motivo.
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
 | `caja_id` | `bigint` |  | `FK → caja` |  |
-| `motivo` | `varchar(200)` |  |  |  |
+| `motivo` | `varchar(200)` |  |  | Detalle libre |
+| `motivo_codigo` | `varchar(30)` | sí | `FK → caja_gasto_motivo.codigo` |  |
 | `monto` | `numeric(12,2)` |  | `CHECK > 0` |  |
-| `comprobante` | `varchar(255)` | sí |  |  |
-| `usuario_id` | `bigint` |  | `FK → usuario` |  |
+| `comprobante` | `varchar(255)` | sí |  | Referencia textual; `NULL` = sin respaldo |
+| `usuario_id` | `bigint` |  | `FK → users` |  |
+| `estado` | `varchar(20)` |  | `DEFAULT 'vigente'`, `CHECK IN ('vigente','anulado')` |  |
+| `anulado_en` | `timestamptz` | sí |  |  |
+| `anulado_por` | `bigint` | sí | `FK → users` |  |
+| `motivo_anulacion` | `text` | sí |  |  |
+| `clave_idempotencia` | `varchar(64)` | sí |  |  |
+| `hash_solicitud` | `char(64)` | sí |  |  |
 | `created_at` | `timestamptz` |  | `DEFAULT now()` |  |
 
-Sin `updated_at`.
+Único parcial `(caja_id, usuario_id, clave_idempotencia) WHERE clave_idempotencia IS NOT NULL`. Sin `updated_at`. Trigger `tg_caja_gasto_inmutable`: solo permite el cambio a `anulado`; bloquea `DELETE`.
+
+#### `caja_cierre` — Cierres versionados e inmutables
+
+*Documento.* Cada cierre conserva los totales y el snapshot del acta, aunque luego se reabra la caja. `reemplaza_a_id` apunta al cierre anterior.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `caja_id` | `bigint` |  | `FK → caja` |  |
+| `version` | `integer` |  | `CHECK >= 1`, `UNIQUE (caja_id, version)` | Ordinal del cierre |
+| `reemplaza_a_id` | `bigint` | sí | `FK → caja_cierre`, `UNIQUE` | Cierre anterior reemplazado |
+| `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
+| `fecha` | `date` |  |  |  |
+| `monto_inicial` | `numeric(12,2)` |  | `CHECK >= 0` |  |
+| `efectivo_bruto` | `numeric(12,2)` |  | `CHECK >= 0` | Incluye pagos luego anulados |
+| `qr_bruto` | `numeric(12,2)` |  | `CHECK >= 0` |  |
+| `efectivo_anulado` | `numeric(12,2)` |  | `CHECK >= 0` | Anulaciones imputadas a esta caja |
+| `qr_anulado` | `numeric(12,2)` |  | `CHECK >= 0` | Anulaciones imputadas a esta caja |
+| `gastos_total` | `numeric(12,2)` |  | `CHECK >= 0` | Solo gastos vigentes |
+| `esperado_efectivo` | `numeric(12,2)` |  |  | Puede ser negativo |
+| `monto_contado` | `numeric(12,2)` |  | `CHECK >= 0` |  |
+| `diferencia` | `numeric(12,2)` |  |  | Puede ser negativa |
+| `observaciones` | `text` | sí |  | Obligatorias si la diferencia no es cero |
+| `contenido` | `jsonb` |  |  | Snapshot del acta, sin datos de pacientes; incluye `ajustes_anulacion` y totales con `efectivo_ajustes`, `qr_ajustes`, `anulaciones_total`, `ajustes_total` y cantidades |
+| `cerrado_por` | `bigint` |  | `FK → users` |  |
+| `cerrado_en` | `timestamptz` |  |  |  |
+| `created_at` | `timestamptz` |  | `DEFAULT now()` |  |
+
+Índice `(sucursal_id, fecha)`. Trigger `tg_caja_cierre_inmutable`: bloquea `UPDATE` y `DELETE`.
+
+**Atribución de anulaciones (08.04/RF-005, RF-006, RN-005):** `efectivo_bruto`/`qr_bruto` se atribuyen por `pago.fecha_pago`; `efectivo_anulado`/`qr_anulado` se atribuyen por `pago_anulacion.fecha_imputacion`. Una anulación de un día con caja cerrada se imputa al día actual como “ajuste por anulación”. Las anulaciones anteriores a 08.04 sin `pago_anulacion` siguen contando por fecha de pago (compatibilidad). Los cierres históricos no se recalculan.
+
+#### `caja_cierre_entrega` — Entregas del acta
+
+*Historial (solo inserción).* Primera entrega original y reimpresiones.
+
+| Columna | Tipo | Null | Restricciones |
+|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |
+| `cierre_id` | `bigint` |  | `FK → caja_cierre` |
+| `tipo` | `varchar(20)` |  | `CHECK IN ('original','reimpresion')` |
+| `usuario_id` | `bigint` |  | `FK → users` |
+| `entregado_en` | `timestamptz` |  | `DEFAULT now()` |
+| `ip` | `varchar(45)` | sí |  |
+| `created_at` | `timestamptz` |  | `DEFAULT now()` |
+
+Único parcial `(cierre_id) WHERE tipo='original'`; múltiples reimpresiones. Trigger append-only en PostgreSQL.
 
 #### `plan_cuotas` — Plan de cuotas
 

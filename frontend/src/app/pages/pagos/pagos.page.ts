@@ -28,6 +28,14 @@ import {
 import { PagoRegistroModalComponent } from './pago-registro-modal.component';
 import { ComprobanteViewerComponent } from './comprobantes/comprobante-viewer.component';
 import { PagosService } from './pagos.service';
+import { AnulacionPagoModalComponent } from './anulaciones/anulacion-pago-modal.component';
+import { AnulacionesService } from './anulaciones/anulaciones.service';
+import {
+  AnulacionApiError,
+  AnulacionRow,
+  AnulacionResultado,
+  formatFechaHora,
+} from './anulaciones/anulaciones.models';
 
 /**
  * Listado de pagos y saldos (08.01/RF-008, RF-009, RF-006, RNF-010).
@@ -49,18 +57,21 @@ import { PagosService } from './pagos.service';
     InscripcionDateInputComponent,
     PagoRegistroModalComponent,
     ComprobanteViewerComponent,
+    AnulacionPagoModalComponent,
     ...TABLE_IMPORTS,
   ],
   templateUrl: './pagos.page.html',
 })
 export class PagosPageComponent implements OnInit {
   private readonly service = inject(PagosService);
+  private readonly anulaciones = inject(AnulacionesService);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly estadoOptions = PAGO_ESTADO_OPTIONS;
   readonly formatBs = formatBs;
   readonly formatFecha = formatFecha;
+  readonly formatFechaHora = formatFechaHora;
 
   readonly rows = signal<PagoRow[]>([]);
   readonly abilities = signal<PagoAbilities>({
@@ -79,6 +90,10 @@ export class PagosPageComponent implements OnInit {
   readonly lastPage = signal(1);
   readonly total = signal(0);
   readonly selected = signal<PagoRow | null>(null);
+  readonly detailOpen = signal(false);
+  readonly puedeAnular = signal(false);
+  readonly anulacionInfo = signal<AnulacionRow | null>(null);
+  readonly anulacionOpen = signal(false);
   readonly exporting = signal(false);
 
   buscarQ = '';
@@ -89,6 +104,7 @@ export class PagosPageComponent implements OnInit {
   readonly registroEntidad = signal<PagoEntidadResumen | null>(null);
   readonly viewerOpen = signal(false);
   readonly viewerPagoIds = signal<number[]>([]);
+  readonly viewerComprobanteId = signal<number | null>(null);
 
   filters: PagoListParams & { numero: string; medio_pago: string; estado: string } = {
     periodo_desde: '',
@@ -153,18 +169,71 @@ export class PagosPageComponent implements OnInit {
 
   open(row: PagoRow): void {
     this.selected.set(row);
+    this.detailOpen.set(true);
+    this.puedeAnular.set(false);
+    this.anulacionInfo.set(null);
 
     this.service
       .show(row.id)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (response) => this.selected.set(response.data),
+        next: (response) => {
+          this.selected.set(response.data);
+          this.cargarAnulacion(row.id);
+        },
         error: (error: PagoApiError) => this.toast.error('No se pudo cargar el pago', error.message),
       });
   }
 
   closeDetail(): void {
+    this.detailOpen.set(false);
     this.selected.set(null);
+    this.puedeAnular.set(false);
+    this.anulacionInfo.set(null);
+  }
+
+  abrirAnulacion(): void {
+    if (this.selected() === null) {
+      return;
+    }
+
+    this.detailOpen.set(false);
+    this.anulacionOpen.set(true);
+  }
+
+  onAnulacionCerrada(): void {
+    this.anulacionOpen.set(false);
+
+    if (this.selected() !== null && this.anulacionInfo() === null) {
+      this.detailOpen.set(true);
+    }
+  }
+
+  onAnulado(resultado: AnulacionResultado): void {
+    this.anulacionOpen.set(false);
+    this.detailOpen.set(false);
+    this.puedeAnular.set(false);
+    this.anulacionInfo.set(resultado.anulacion);
+    this.viewerPagoIds.set([]);
+    this.viewerComprobanteId.set(resultado.comprobante_anulacion.id);
+    this.viewerOpen.set(true);
+    this.load();
+  }
+
+  private cargarAnulacion(pagoId: number): void {
+    this.anulaciones
+      .preview(pagoId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.puedeAnular.set(response.can.annul && response.data.puede_anular);
+          this.anulacionInfo.set(response.data.anulacion);
+        },
+        error: (_error: AnulacionApiError) => {
+          this.puedeAnular.set(false);
+          this.anulacionInfo.set(null);
+        },
+      });
   }
 
   buscar(): void {
@@ -200,6 +269,7 @@ export class PagosPageComponent implements OnInit {
 
   onRegistered(resultado: PagoRegistroResultado): void {
     this.registroEntidad.set(null);
+    this.viewerComprobanteId.set(null);
     this.viewerPagoIds.set(resultado.lineas.map((linea) => linea.id));
     this.viewerOpen.set(true);
     this.toast.success('Pago registrado', 'El saldo y el listado se actualizaron.');
@@ -207,13 +277,22 @@ export class PagosPageComponent implements OnInit {
   }
 
   openComprobante(pagoId: number): void {
+    this.viewerComprobanteId.set(null);
     this.viewerPagoIds.set([pagoId]);
     this.viewerOpen.set(true);
+  }
+
+  verComprobanteAnulacion(comprobanteId: number): void {
+    this.viewerPagoIds.set([]);
+    this.viewerComprobanteId.set(comprobanteId);
+    this.viewerOpen.set(true);
+    this.detailOpen.set(false);
   }
 
   closeViewer(): void {
     this.viewerOpen.set(false);
     this.viewerPagoIds.set([]);
+    this.viewerComprobanteId.set(null);
   }
 
   exportar(): void {

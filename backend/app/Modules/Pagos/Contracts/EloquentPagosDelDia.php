@@ -6,7 +6,8 @@ use App\Modules\Pagos\Models\MedioPago;
 use App\Modules\Pagos\Models\Pago;
 
 /**
- * Implementación real para Caja (08.03): solo pagos vigentes, separados por medio (RF-012).
+ * Implementación real de resumen de pagos vigentes, separados por medio (RF-012).
+ * Caja (08.03) usa `CajaTotalesQuery` porque necesita bruto/anulado.
  */
 final class EloquentPagosDelDia implements PagosDelDiaContract
 {

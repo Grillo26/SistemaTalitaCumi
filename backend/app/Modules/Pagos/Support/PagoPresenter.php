@@ -42,6 +42,14 @@ final class PagoPresenter
             'anulado_en' => $pago->anulado_en?->toIso8601String(),
             'motivo_anulacion' => $pago->motivo_anulacion,
             'usuario_registro_id' => (int) $pago->usuario_registro_id,
+            'caja_id' => $pago->getAttribute('caja_id') === null ? null : (int) $pago->getAttribute('caja_id'),
+            'caja_estado' => $pago->getAttribute('caja_estado'),
+            'caja_estado_label' => match ($pago->getAttribute('caja_estado')) {
+                'abierta' => 'Caja abierta',
+                'cerrada' => 'Caja cerrada',
+                default => 'Pendiente de caja',
+            },
+            'pendiente_caja' => $pago->getAttribute('caja_estado') === null,
             'created_at' => $pago->created_at?->toIso8601String(),
         ];
     }

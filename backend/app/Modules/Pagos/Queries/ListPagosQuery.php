@@ -33,8 +33,17 @@ final class ListPagosQuery
     ): LengthAwarePaginator {
         $perPage = max(1, min($perPage, 50));
 
-        return $this->builder($filtros, $actor, $sort, $direction)
-            ->paginate($perPage, ['*'], 'page', max(1, $page))
+        $query = $this->builder($filtros, $actor, $sort, $direction);
+
+        $this->joinCaja($query);
+
+        return $query
+            ->paginate(
+                $perPage,
+                ['pago.*', 'caja.id as caja_id', 'caja.estado as caja_estado'],
+                'page',
+                max(1, $page),
+            )
             ->withQueryString();
     }
 
@@ -92,5 +101,19 @@ final class ListPagosQuery
         return $query
             ->orderBy('pago.'.$sort, $direction)
             ->orderBy('pago.id', $direction);
+    }
+
+    /**
+     * Indicador derivado “pendiente de caja” (08.03/RF-014, RN-002).
+     *
+     * Se agrega solo al listado paginado: la exportación usa el builder sin
+     * join para no mezclar columnas homónimas.
+     */
+    private function joinCaja(Builder $query): void
+    {
+        $query->leftJoin('caja', function ($join): void {
+            $join->on('caja.sucursal_id', '=', 'pago.sucursal_id')
+                ->on('caja.fecha', '=', 'pago.fecha_pago');
+        });
     }
 }

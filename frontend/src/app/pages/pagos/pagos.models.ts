@@ -31,6 +31,10 @@ export interface PagoRow {
   estado_label: string;
   anulado_en: string | null;
   motivo_anulacion: string | null;
+  caja_id: number | null;
+  caja_estado: 'abierta' | 'cerrada' | null;
+  caja_estado_label: string;
+  pendiente_caja: boolean;
   created_at: string | null;
   lineas?: PagoRow[];
 }

@@ -219,9 +219,18 @@
                 {{ formatBs(row.saldo_resultante) }}
               </td>
               <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
-                <app-badge [color]="row.estado === 'vigente' ? 'success' : 'gray'" variant="light" size="sm">
-                  {{ row.estado_label }}
-                </app-badge>
+                <div class="flex flex-col items-start gap-1">
+                  <app-badge [color]="row.estado === 'vigente' ? 'success' : 'gray'" variant="light" size="sm">
+                    {{ row.estado_label }}
+                  </app-badge>
+                  @if (row.pendiente_caja) {
+                    <app-badge color="warning" variant="light" size="sm">Pendiente de caja</app-badge>
+                  } @else if (row.caja_estado === 'cerrada') {
+                    <app-badge color="error" variant="light" size="sm">Caja cerrada</app-badge>
+                  } @else {
+                    <app-badge color="success" variant="light" size="sm">Caja abierta</app-badge>
+                  }
+                </div>
               </td>
             </tr>
           } @empty {
@@ -245,7 +254,7 @@
   </app-component-card>
 </div>
 
-<app-modal [open]="selected() !== null" title="Detalle del pago" size="md" (closed)="closeDetail()">
+<app-modal [open]="detailOpen() && selected() !== null" title="Detalle del pago" size="md" (closed)="closeDetail()">
   <div modal-body class="space-y-4">
     @if (selected(); as pago) {
       <dl class="grid gap-3 text-sm sm:grid-cols-2">
@@ -273,16 +282,80 @@
         </div>
       }
 
+      @if (anulacionInfo(); as anulacion) {
+        <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-sm font-semibold text-gray-800 dark:text-white/90">Pago anulado</p>
+            <app-badge color="error" variant="light" size="sm">ANULADO</app-badge>
+          </div>
+          <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+            <div>
+              <dt class="text-gray-500">Fecha de anulación</dt>
+              <dd class="font-medium">{{ formatFechaHora(anulacion.anulado_en) }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Usuario</dt>
+              <dd class="font-medium">{{ anulacion.usuario_nombre }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Motivo</dt>
+              <dd class="font-medium">{{ anulacion.motivo_nombre }}</dd>
+            </div>
+            <div>
+              <dt class="text-gray-500">Saldo antes / después</dt>
+              <dd class="font-medium">{{ formatBs(anulacion.saldo_antes) }} → {{ formatBs(anulacion.saldo_despues) }}</dd>
+            </div>
+            <div class="sm:col-span-2">
+              <dt class="text-gray-500">Caja de imputación</dt>
+              <dd class="flex flex-wrap items-center gap-2 font-medium">
+                <span>{{ formatFecha(anulacion.fecha_imputacion) }} · {{ anulacion.caja_estado_label }}</span>
+                @if (anulacion.es_ajuste) {
+                  <app-badge color="warning" variant="light" size="sm">Ajuste por anulación</app-badge>
+                }
+              </dd>
+            </div>
+          </dl>
+          @if (anulacion.observaciones) {
+            <p class="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-700 dark:bg-gray-900 dark:text-gray-300">
+              {{ anulacion.observaciones }}
+            </p>
+          }
+          @if (anulacion.comprobante_anulacion_id && abilities().reprint) {
+            <button app-button variant="outline" size="sm" type="button" class="mt-3" (click)="verComprobanteAnulacion(anulacion.comprobante_anulacion_id)">
+              Ver comprobante de anulación
+            </button>
+          }
+        </div>
+      }
+
+      <app-alert
+        variant="warning"
+        title="La anulación no devuelve dinero"
+        message="Registra el efecto contable y de caja. La devolución física se gestiona fuera del sistema."
+      />
+
       <app-alert variant="info" title="Comprobante" message="El comprobante se abre en el visor. Si el original ya fue entregado, se reimprime con marca y auditoría." />
       @if (abilities().reprint) {
         <button app-button variant="outline" type="button" (click)="openComprobante(pago.id)">Ver comprobante</button>
       }
     }
   </div>
-  <div modal-footer class="flex justify-end">
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    @if (puedeAnular()) {
+      <button app-button variant="destructive" type="button" (click)="abrirAnulacion()">Anular pago</button>
+    }
     <button app-button type="button" (click)="closeDetail()">Cerrar</button>
   </div>
 </app-modal>
+
+@if (anulacionOpen() && selected(); as pago) {
+  <app-anulacion-pago-modal
+    [open]="true"
+    [pagoId]="pago.id"
+    (closed)="onAnulacionCerrada()"
+    (annulled)="onAnulado($event)"
+  />
+}
 
 @if (registroEntidad(); as entidad) {
   <app-pago-registro-modal
@@ -299,6 +372,7 @@
   <app-comprobante-viewer
     [open]="true"
     [pagoIds]="viewerPagoIds()"
+    [comprobanteId]="viewerComprobanteId()"
     modo="original"
     (closed)="closeViewer()"
   />

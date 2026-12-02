@@ -93,7 +93,10 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/inscripciones-atenciones/entrevista-diagnostico` | Entrevistas y diagnósticos: listado, ficha, alta, edición, baja, vinculación de entrevista y comprobante |
 | `/inscripciones-atenciones/vigencias` | Vigencias: panel de vencimientos, renovación individual/múltiple, reportes y ventana de alerta |
 | `/inscripciones-atenciones/estados` | Estados: pacientes, inscripciones, pausa/reactivación/retiro, historial y reportes |
-| `/pagos` | Pagos y caja |
+| `/pagos` | Pagos y saldos (08.01) |
+| `/pagos/comprobantes` | Comprobantes de pago (08.02) |
+| `/pagos/caja` | Caja diaria y cierre (08.03) |
+| `/pagos/caja/cierres` | Consulta de cierres y actas (08.03) |
 | `/reportes` | Reportes |
 | `/catalogo` | Catálogo de servicios: áreas, servicios y tipos |
 | `/catalogo-servicios/servicios` | Redirige a `/catalogo` |
@@ -1931,3 +1934,101 @@ Acciones reutilizadas: `POST /api/agenda-turnos/cambios-turnos/turnos/{id}/repro
 **Permisos:** `comprobante.ver` para acceder, buscar y ver PDFs; `comprobante.reimprimir` para reimprimir; `comprobante.listar` para el listado por período; `comprobante.exportar_lote` reservado (sin lote en esta etapa). Recepción ve/busca/reimprime; Administración además lista.
 
 **Estado:** emisión, visor, original, reimpresión, búsqueda, listado y marca ANULADO implementados. Pendientes: disparo real del comprobante de anulación por 8.4, lote RF-015 e integración de entidades reales de 06/10 para que existan pagos en producción.
+
+### 42. Caja diaria y cierre (08.03)
+
+**Rutas:** `/pagos/caja` (caja del día) y `/pagos/caja/cierres` (consulta de cierres), ambas con carga diferida y `permissionGuard` `caja.ver`.
+**Sidebar:** grupo `Pagos y caja` → `Caja diaria` (`caja.ver`) y `Cierres de caja` (`caja.ver`).
+
+**Archivos:**
+
+- `src/app/pages/pagos/caja/caja.routes.ts` y `caja.page.ts` / `.html`
+- `src/app/pages/pagos/caja/caja.models.ts` y `caja.service.ts`
+- `src/app/pages/pagos/caja/caja-acta-viewer.component.ts` / `.html`
+- `src/app/pages/pagos/caja/cierres/cierres.routes.ts` y `cierres.page.ts` / `.html`
+
+**Página `/pagos/caja`:**
+
+- Selector de sucursal tomado de la sesión (`AuthService.branches`), sin consultar sucursales ajenas. Fecha por defecto: hoy; acepta `?sucursal_id=&fecha=` para abrir una caja pendiente desde la alerta.
+- Sin caja: botón “Abrir caja” (monto inicial ≥ 0, solo hoy) y aviso de pagos pendientes de caja.
+- Abierta: totales por medio (bruto, anulado y neto), gastos, pagos del día, “Registrar gasto” y “Cerrar caja”.
+- Cerrada: contado, diferencia y observaciones del último cierre; “Ver acta” y “Reabrir caja” si tiene `caja.reabrir`.
+- Alerta `app-alert` para cajas abiertas de días anteriores o de hoy pasada `agenda.horario_cierre`, con acceso directo a la caja.
+- Cierre en 4 pasos o menos (menú → Cerrar caja → contado/observaciones/confirmación → confirmar). El backend calcula la diferencia con `GET /cierre/preview`; si supera el umbral aparece una confirmación adicional y las observaciones son obligatorias cuando corresponde.
+- Gastos: catálogo, detalle, monto y referencia textual. Clave de idempotencia generada al abrir; se regenera solo ante conflicto. Sin archivo adjunto.
+- Anulación de gastos: solo con `caja.gasto_anular` y caja abierta; pide motivo.
+- Montos como texto decimal formateado `Bs.`, sin aritmética flotante. Botones deshabilitados durante el envío y lo digitado se conserva ante error.
+
+**Página `/pagos/caja/cierres`:**
+
+- Filtros por sucursal (sesión), período y estado (vigente/reemplazado); paginación de 20.
+- Detalle con totales, pagos, gastos, diferencia, observaciones y vínculo al cierre reemplazado.
+- Acta original/reimpresión y exportación CSV solo con `caja.exportar`.
+- Badge “Reemplazado” para el cierre anterior tras una reapertura. Sin nombres de pacientes.
+
+**Visor de acta `app-caja-acta-viewer`:**
+
+- Descarga el PDF como `Blob` con `HttpClient`; el token viaja en la cabecera del interceptor, nunca en la URL.
+- Usa `object URL` + `iframe` con `DomSanitizer` y lo revoca al cerrar.
+- Si el original ya fue entregado (`409 ACTA_YA_ENTREGADA`), reintenta como reimpresión.
+- Imprimir/descargar sin `window.print()` sobre la app. Sin PDF mock.
+
+**Integración con 08.01:**
+
+- `PagoRow` incorpora `caja_id`, `caja_estado`, `caja_estado_label` y `pendiente_caja`.
+- El listado y el detalle muestran “Pendiente de caja”, “Caja abierta” o “Caja cerrada”.
+- El modal de registro de pagos muestra un mensaje específico ante `409 CASH_CLOSED` y sugiere la reapertura autorizada.
+
+**Permisos de UI:** `caja.ver` para acceder; `caja.abrir`, `caja.cerrar`, `caja.gasto_registrar`, `caja.gasto_anular`, `caja.reabrir`, `caja.acta_reimprimir` y `caja.exportar` según `can` del backend.
+
+**Estado:** caja del día, apertura, gastos, cierre con diferencia, reapertura, alerta, cierres, acta y CSV implementados contra la API real. `npm run build` pasa sin errores. La anulación de pagos de 8.4 está implementada en la sección 43; reportes de 9.1 sigue pendiente.
+
+---
+
+### 43. Anulación de pagos (08.04)
+
+**Rutas:** `/pagos/anulaciones` (listado/reporte) y el botón **Anular pago** dentro del detalle de `/pagos`.
+
+**Entrada de sidebar:** `Pagos y caja → Anulaciones` (visible con `anulacion.ver`).
+
+**Archivos:**
+
+- `src/app/pages/pagos/anulaciones/anulaciones.page.ts`
+- `src/app/pages/pagos/anulaciones/anulaciones.page.html`
+- `src/app/pages/pagos/anulaciones/anulaciones.routes.ts`
+- `src/app/pages/pagos/anulaciones/anulaciones.service.ts`
+- `src/app/pages/pagos/anulaciones/anulaciones.models.ts`
+- `src/app/pages/pagos/anulaciones/anulaciones-date-input.component.ts` (Flatpickr)
+- `src/app/pages/pagos/anulaciones/anulacion-pago-modal.component.ts/html`
+- `src/app/pages/pagos/anulaciones/anulacion-detalle-modal.component.ts/html`
+- Integración en `src/app/pages/pagos/pagos.page.ts/html`
+- Ajustes visibles en `src/app/pages/pagos/caja/caja.page.html` y `cierres/cierres.page.html`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/pagos/anulaciones/opciones` | Sucursales del alcance + motivos activos |
+| GET | `/api/pagos/anulaciones` | Listado paginado + resumen + `can` |
+| GET | `/api/pagos/anulaciones/exportar` | CSV compatible con Excel |
+| GET | `/api/pagos/{pago}/anulacion` | Vista previa y detalle |
+| POST | `/api/pagos/{pago}/anulacion` | Anulación con `motivo_id`, `observaciones`, `efecto_hash` |
+
+**Funcionalidad:**
+
+- Listado con filtros por sucursal, período (Flatpickr), paciente (nombre) y motivo; paginación de 20 y resumen de cantidad, monto, ajustes y motivos.
+- Exportación CSV con BOM, `;`, escape de fórmulas y auditoría; sin nombres de pacientes (usa el código). Sin botón PDF (`can.pdf=false`).
+- Detalle de la anulación con motivo, usuario, fecha, saldos, caja de imputación, ajuste y comprobante de anulación.
+- Desde el detalle de un pago vigente, botón **Anular pago** visible con `can.annul`. El modal muestra motivo, observaciones, saldo antes/después, caja afectada, etiqueta “Ajuste por anulación”, aviso de pago combinado y el aviso de que **no devuelve dinero**.
+- 3 pasos o menos: abrir el detalle, completar el modal con la vista previa automática y confirmar.
+- Tras anular, se abre el visor de 08.02 con el comprobante de anulación y se refresca el listado.
+- Si el pago ya está anulado, el detalle muestra los datos de la anulación y oculta la acción.
+- Errores: 422 por campo (incluido “Otro” sin observaciones), 409 ya anulado/caja cerrada/efecto cambiado con el nuevo efecto, 403/404/503. El botón se deshabilita al confirmar y el formulario conserva lo digitado si falla la red.
+
+**Caja 08.03:** la tarjeta de efectivo/QR muestra los ajustes por anulación, la tabla de pagos indica si el ajuste se imputó a otra caja y el detalle del cierre/acta lista los ajustes imputados.
+
+**Componentes reutilizados:** `app-page-breadcrumb`, `app-component-card`, `app-button`, `app-badge`, `app-alert`, `app-modal`, `app-pagination`, `TABLE_IMPORTS`, `input[app-input]`, `app-select-field`, `textarea[app-textarea]`, Flatpickr, `ToastService` y `app-comprobante-viewer`. Colores solo con tokens de `styles.css`; sin NgModules; `@if/@for`; español; sin datos mock.
+
+**Permisos:** `anulacion.ver` para la ruta/listado; `pago.anular` para el botón y el POST; `anulacion.exportar` para el CSV; `comprobante.ver` para el visor. Recepción no accede por defecto.
+
+**Estado:** flujo de anulación, listado, reporte CSV, vista previa, comprobante, ajuste en caja y avisos implementados contra la API real. `npm run build` pasa sin errores. Pendientes: PDF del reporte y CRUD de motivos (dependen de confirmación).

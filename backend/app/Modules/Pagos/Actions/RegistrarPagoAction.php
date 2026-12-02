@@ -9,6 +9,7 @@ use App\Modules\Organizacion\Contracts\UserBranchAccessContract;
 use App\Modules\Organizacion\Exceptions\ParameterNotFoundException;
 use App\Modules\Pacientes\Contracts\TutorDirectoryContract;
 use App\Modules\Pacientes\Contracts\TutorResumen;
+use App\Modules\Pagos\Contracts\Caja\CajaOperativaContract;
 use App\Modules\Pagos\Contracts\PayableEntityContract;
 use App\Modules\Pagos\Contracts\PayableEntityResumen;
 use App\Modules\Pagos\Enums\EstadoPago;
@@ -56,6 +57,7 @@ final class RegistrarPagoAction
         private readonly BranchDirectoryContract $branches,
         private readonly TutorDirectoryContract $tutores,
         private readonly ParameterReaderContract $parametros,
+        private readonly CajaOperativaContract $caja,
     ) {}
 
     /**
@@ -159,6 +161,10 @@ final class RegistrarPagoAction
             if ($previo !== null) {
                 return $previo;
             }
+
+            // 08.03/RF-014: compuerta de caja dentro de la transacción del pago.
+            // Sin caja se permite (queda pendiente de caja); cerrada bloquea.
+            $this->caja->asegurarPermitePago($entidad->sucursalId, $fecha);
 
             $pagado = $this->pagadoVigente($tipo, $entidadId);
             $montoEsperado = bcadd($entidad->montoEsperado, '0', 2);

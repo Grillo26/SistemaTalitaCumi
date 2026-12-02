@@ -10,8 +10,8 @@ final class ParameterSeederTest extends ConfiguracionTestCase
 {
     public function test_catalog_is_seeded_with_initial_audit_entries(): void
     {
-        $this->assertSame(38, Parametro::query()->count());
-        $this->assertSame(38, BitacoraEntry::query()
+        $this->assertSame(39, Parametro::query()->count());
+        $this->assertSame(39, BitacoraEntry::query()
             ->where('entidad', 'parametro')
             ->where('accion', 'CREAR')
             ->count());
@@ -44,6 +44,11 @@ final class ParameterSeederTest extends ConfiguracionTestCase
         $this->assertTrue($zona->sensible);
         $this->assertFalse($zona->visible_recepcion);
 
+        $umbral = $this->parametro('caja.diferencia_umbral');
+        $this->assertSame('50.00', $umbral->valor);
+        $this->assertTrue($umbral->editable);
+        $this->assertFalse($umbral->visible_recepcion);
+
         $this->assertSame('08:00', $this->parametro('agenda.turno_manana.inicio')->valor);
         $this->assertSame('12:00', $this->parametro('agenda.turno_manana.fin')->valor);
         $this->assertSame('14:00', $this->parametro('agenda.turno_tarde.inicio')->valor);
@@ -63,8 +68,8 @@ final class ParameterSeederTest extends ConfiguracionTestCase
 
         $this->seed(OrganizacionConfiguracionCatalogSeeder::class);
 
-        $this->assertSame(38, Parametro::query()->count());
-        $this->assertSame(38, BitacoraEntry::query()
+        $this->assertSame(39, Parametro::query()->count());
+        $this->assertSame(39, BitacoraEntry::query()
             ->where('entidad', 'parametro')
             ->where('accion', 'CREAR')
             ->count());

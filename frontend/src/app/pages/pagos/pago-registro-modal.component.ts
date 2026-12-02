@@ -152,6 +152,13 @@ export class PagoRegistroModalComponent implements OnChanges {
           return;
         }
 
+        if (error.code === 'CASH_CLOSED') {
+          this.formError.set(
+            'La caja del día está cerrada. Pedí la reapertura con autorización antes de registrar el pago.',
+          );
+          return;
+        }
+
         if (error.errors) {
           this.fieldErrors.set(
             Object.fromEntries(Object.entries(error.errors).map(([campo, mensajes]) => [campo, mensajes[0]])),

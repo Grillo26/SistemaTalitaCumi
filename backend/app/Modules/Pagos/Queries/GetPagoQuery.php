@@ -26,17 +26,30 @@ final class GetPagoQuery
 
         $pago = $accesibles === []
             ? null
-            : Pago::query()->porSucursales($accesibles)->whereKey($id)->first();
+            : $this->conCaja()
+                ->porSucursales($accesibles)
+                ->whereKey($id)
+                ->first();
 
         if ($pago === null) {
             throw new PagoNotFoundException;
         }
 
-        $grupo = Pago::query()
-            ->where('grupo_pago_id', $pago->grupo_pago_id)
-            ->orderBy('id')
+        $grupo = $this->conCaja()
+            ->where('pago.grupo_pago_id', $pago->grupo_pago_id)
+            ->orderBy('pago.id')
             ->get();
 
         return ['pago' => $pago, 'grupo' => $grupo];
+    }
+
+    private function conCaja(): \Illuminate\Database\Eloquent\Builder
+    {
+        return Pago::query()
+            ->leftJoin('caja', function ($join): void {
+                $join->on('caja.sucursal_id', '=', 'pago.sucursal_id')
+                    ->on('caja.fecha', '=', 'pago.fecha_pago');
+            })
+            ->select(['pago.*', 'caja.id as caja_id', 'caja.estado as caja_estado']);
     }
 }

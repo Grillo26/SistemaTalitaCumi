@@ -167,9 +167,24 @@ export class AppSidebarComponent {
           permission: 'pago.ver',
         },
         {
+          name: 'Anulaciones',
+          path: '/pagos/anulaciones',
+          permission: 'anulacion.ver',
+        },
+        {
           name: 'Comprobantes',
           path: '/pagos/comprobantes',
           permission: 'comprobante.ver',
+        },
+        {
+          name: 'Caja diaria',
+          path: '/pagos/caja',
+          permission: 'caja.ver',
+        },
+        {
+          name: 'Cierres de caja',
+          path: '/pagos/caja/cierres',
+          permission: 'caja.ver',
         },
       ],
     },
