@@ -1,0 +1,336 @@
+<app-modal
+  [open]="open"
+  [title]="esEdicion ? 'Editar plan de cuotas' : 'Nuevo plan de cuotas'"
+  [subtitle]="
+    esEdicion
+      ? 'Solo se puede editar un plan activo sin pagos imputados. Se reemplazan todas las cuotas.'
+      : 'El plan se crea para una inscripción a sala o un paquete de sesiones con saldo pendiente.'
+  "
+  size="xl"
+  (closed)="close()"
+>
+  <div modal-body class="space-y-5">
+    @if (formError(); as message) {
+      <app-alert variant="error" title="No se pudo guardar el plan" [message]="message" />
+    }
+
+    @if (!payableEntities && !esEdicion) {
+      <app-alert
+        variant="warning"
+        title="Búsqueda de entidades no disponible"
+        message="La conexión con inscripciones y paquetes (módulo 06) todavía no está habilitada. Cuando lo esté, podrás buscar la entidad por paciente."
+      />
+    }
+
+    @if (!esEdicion) {
+      <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+        <p class="text-sm font-semibold text-gray-800 dark:text-white/90">1. Entidad pagable</p>
+
+        <div class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div class="flex-1">
+            <label
+              class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+              for="plan-buscar"
+            >
+              Paciente (nombre)
+            </label>
+            <input
+              app-input
+              id="plan-buscar"
+              type="text"
+              placeholder="Nombre o apellido"
+              [(ngModel)]="busqueda"
+              (keyup.enter)="buscar()"
+            />
+          </div>
+          <button app-button type="button" [disabled]="buscando()" (click)="buscar()">
+            {{ buscando() ? 'Buscando…' : 'Buscar' }}
+          </button>
+        </div>
+
+        @if (searchError(); as message) {
+          <p class="mt-2 text-sm text-warning-600 dark:text-warning-400">{{ message }}</p>
+        }
+
+        @if (resultados().length > 0) {
+          <div class="mt-3 overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+            <table app-table class="min-w-full">
+              <thead
+                app-table-header
+                class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+              >
+                <tr app-table-row>
+                  <th
+                    app-table-cell
+                    class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Paciente
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Entidad
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Sucursal
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-3 py-2 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Monto esperado
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-3 py-2 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                  ></th>
+                </tr>
+              </thead>
+              <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+                @for (entidad of resultados(); track entidad.tipo + '-' + entidad.id) {
+                  <tr app-table-row>
+                    <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                      {{ entidad.paciente_nombre }}
+                    </td>
+                    <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                      {{ tipoEntidadLabel[entidad.tipo] ?? entidad.tipo }} ·
+                      {{ entidad.referencia }}
+                      @if (entidad.periodo) {
+                        <span class="block text-xs text-gray-500 dark:text-gray-400">{{
+                          entidad.periodo
+                        }}</span>
+                      }
+                    </td>
+                    <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                      {{ entidad.sucursal_nombre }}
+                    </td>
+                    <td
+                      app-table-cell
+                      class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                    >
+                      {{ formatBs(entidad.monto_esperado) }}
+                    </td>
+                    <td app-table-cell class="px-3 py-3 text-end">
+                      <button
+                        app-button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        (click)="seleccionarEntidad(entidad)"
+                      >
+                        Elegir
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+    }
+
+    @if (entidad(); as e) {
+      <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p class="text-sm font-semibold text-gray-800 dark:text-white/90">
+              {{ tipoEntidadLabel[e.tipo] ?? e.tipo }} · {{ e.referencia }}
+            </p>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ e.paciente_nombre }} · {{ e.sucursal_nombre }}
+              @if (e.periodo) {
+                · {{ e.periodo }}
+              }
+            </p>
+          </div>
+          <div class="text-right">
+            <p class="text-xs text-gray-500 dark:text-gray-400">Saldo pendiente</p>
+            <p class="text-base font-semibold text-gray-800 dark:text-white/90">
+              {{ cargandoSaldo() ? 'Calculando…' : formatBs(saldoEntidad()) }}
+            </p>
+          </div>
+        </div>
+        @if (saldoAviso(); as aviso) {
+          <p class="mt-2 text-sm text-warning-600 dark:text-warning-400">{{ aviso }}</p>
+        }
+      </div>
+    }
+
+    @if (entidad() !== null) {
+      <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+        <p class="text-sm font-semibold text-gray-800 dark:text-white/90">2. Cuotas</p>
+
+        <div class="mt-3 grid gap-3 sm:grid-cols-3">
+          <div>
+            <label
+              class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+              for="plan-cantidad"
+            >
+              Cantidad (máx. {{ maxCuotas }})
+            </label>
+            <input
+              app-input
+              id="plan-cantidad"
+              type="number"
+              min="1"
+              [max]="maxCuotas"
+              [ngModel]="cantidad()"
+              (ngModelChange)="cantidad.set(+$event)"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+              >Primer vencimiento</label
+            >
+            <app-inscripcion-date-input
+              ariaLabel="Primer vencimiento"
+              [ngModel]="primeraFecha()"
+              (ngModelChange)="primeraFecha.set($event)"
+            />
+          </div>
+          <div class="flex items-end">
+            <button
+              app-button
+              variant="outline"
+              type="button"
+              [disabled]="saldoEntidad() === null"
+              (click)="generar()"
+            >
+              Distribuir saldo
+            </button>
+          </div>
+        </div>
+
+        <div class="mt-4 overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead
+              app-table-header
+              class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+            >
+              <tr app-table-row>
+                <th
+                  app-table-cell
+                  class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  N°
+                </th>
+                <th
+                  app-table-cell
+                  class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Monto
+                </th>
+                <th
+                  app-table-cell
+                  class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Vencimiento
+                </th>
+                <th
+                  app-table-cell
+                  class="px-3 py-2 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                ></th>
+              </tr>
+            </thead>
+            <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+              @for (cuota of cuotas(); track $index) {
+                <tr app-table-row>
+                  <td app-table-cell class="px-3 py-2 text-sm text-gray-600 dark:text-gray-300">
+                    {{ $index + 1 }}
+                  </td>
+                  <td app-table-cell class="px-3 py-2">
+                    <input
+                      app-input
+                      type="text"
+                      inputmode="decimal"
+                      class="max-w-40"
+                      [ngModel]="cuota.monto"
+                      (ngModelChange)="actualizarMonto($index, $event)"
+                      [attr.aria-label]="'Monto de la cuota ' + ($index + 1)"
+                    />
+                  </td>
+                  <td app-table-cell class="px-3 py-2">
+                    <app-inscripcion-date-input
+                      [ariaLabel]="'Vencimiento de la cuota ' + ($index + 1)"
+                      [ngModel]="cuota.fecha_vencimiento"
+                      (ngModelChange)="actualizarFecha($index, $event)"
+                    />
+                  </td>
+                  <td app-table-cell class="px-3 py-2 text-end">
+                    <button
+                      app-button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      (click)="quitarCuota($index)"
+                    >
+                      Quitar
+                    </button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr app-table-row>
+                  <td
+                    app-table-cell
+                    colspan="4"
+                    class="px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400"
+                  >
+                    Indicá la cantidad y usá “Distribuir saldo” para generar las cuotas.
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <button
+            app-button
+            variant="outline"
+            size="sm"
+            type="button"
+            [disabled]="cuotas().length >= maxCuotas"
+            (click)="agregarCuota()"
+          >
+            Agregar cuota
+          </button>
+
+          <div class="flex flex-wrap items-center gap-4 text-sm">
+            <span class="text-gray-500 dark:text-gray-400">
+              Suma: <strong class="text-gray-800 dark:text-white/90">{{ formatBs(suma()) }}</strong>
+            </span>
+            <span class="text-gray-500 dark:text-gray-400">
+              Saldo:
+              <strong class="text-gray-800 dark:text-white/90">{{
+                formatBs(saldoEntidad())
+              }}</strong>
+            </span>
+            @if (saldoEntidad() !== null) {
+              <app-badge
+                [color]="sumasCoinciden() ? 'success' : 'warning'"
+                variant="light"
+                size="sm"
+              >
+                {{ sumasCoinciden() ? 'Suma correcta' : 'Diferencia ' + formatBs(diferencia()) }}
+              </app-badge>
+            }
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="close()">
+      Cancelar
+    </button>
+    <button app-button type="button" [disabled]="!puedeGuardar()" (click)="guardar()">
+      {{ submitting() ? 'Guardando…' : esEdicion ? 'Guardar cambios' : 'Crear plan' }}
+    </button>
+  </div>
+</app-modal>

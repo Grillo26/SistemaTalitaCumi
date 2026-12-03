@@ -1,0 +1,98 @@
+<app-modal [open]="open" [title]="titulo" [subtitle]="subtitulo" size="lg" (closed)="close()">
+  <div modal-body class="space-y-4">
+    @if (formError(); as message) {
+      <app-alert variant="error" title="No se pudo anular" [message]="message" />
+    }
+
+    <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+      <p class="text-sm font-semibold text-gray-800 dark:text-white/90">
+        {{ plan.entidad_referencia }}
+      </p>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        {{ plan.paciente_nombre }} · {{ plan.sucursal_nombre }}
+      </p>
+
+      @if (cuotaSeleccionada; as c) {
+        <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Cuota</dt>
+            <dd class="font-medium text-gray-800 dark:text-white/90">N° {{ c.numero }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Vencimiento</dt>
+            <dd class="font-medium text-gray-800 dark:text-white/90">
+              {{ formatFecha(c.fecha_vencimiento) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Monto</dt>
+            <dd class="font-medium text-gray-800 dark:text-white/90">{{ formatBs(c.monto) }}</dd>
+          </div>
+        </dl>
+      } @else {
+        <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Saldo pendiente</dt>
+            <dd class="font-medium text-gray-800 dark:text-white/90">
+              {{ formatBs(plan.saldo_pendiente) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Pagado</dt>
+            <dd class="font-medium text-gray-800 dark:text-white/90">
+              {{ formatBs(plan.monto_pagado) }}
+            </dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Anulado</dt>
+            <dd class="font-medium text-gray-800 dark:text-white/90">
+              {{ formatBs(plan.monto_anulado) }}
+            </dd>
+          </div>
+        </dl>
+      }
+    </div>
+
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+        >Motivo *</label
+      >
+      <textarea
+        app-textarea
+        rows="3"
+        [ngModel]="motivo()"
+        (ngModelChange)="motivo.set($event)"
+        placeholder="Detallá por qué se anula. Quedará en la bitácora."
+      ></textarea>
+    </div>
+
+    <app-alert
+      variant="warning"
+      title="La anulación no devuelve dinero"
+      message="Los pagos ya imputados no se revierten desde esta pantalla. Si corresponde, anulá el pago en Anulaciones."
+    />
+
+    @if (mode === 'plan') {
+      <p class="text-xs text-gray-500 dark:text-gray-400">
+        Las cuotas pagadas se conservan. Las cuotas pendientes o parciales se anulan y su parte
+        impaga deja de estar planificada. Después podés crear un nuevo plan por el saldo restante de
+        la entidad.
+      </p>
+    }
+  </div>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="close()">
+      Cancelar
+    </button>
+    <button
+      app-button
+      variant="destructive"
+      type="button"
+      [disabled]="submitting()"
+      (click)="confirmar()"
+    >
+      {{ submitting() ? 'Anulando…' : 'Confirmar anulación' }}
+    </button>
+  </div>
+</app-modal>

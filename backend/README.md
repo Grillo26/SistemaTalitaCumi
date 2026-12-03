@@ -4710,3 +4710,209 @@ Resultado de la entrega: SQLite `--filter=Pagos` **155 passed, 13 skipped, 1031 
 6. **PDF:** reporte PDF pendiente; sin botón.
 7. **Recepción:** sin acceso por defecto; el flujo de solicitud es externo.
 8. **Rendimiento:** índices por sucursal/fecha, motivo y paciente, y listado sin N+1; no hay benchmark formal con 5.000 registros.
+
+---
+
+## Módulo 08.05 — Plan de cuotas
+
+Implementación de `docs/08_PAGOS_CAJA/05_plan_cuotas.md` (08.05/RF-001 a RF-016, RN-001 a RN-011, CU-01 a CU-03, CA-001 a CA-010, RNF-001 a RNF-012). Vive dentro de `App\Modules\Pagos`.
+
+### Qué resuelve
+
+- Crea un plan de cuotas para una **inscripción a sala** o un **paquete de sesiones** con saldo pendiente.
+- Distribuye el saldo en cuotas con monto y vencimiento; la suma debe coincidir exactamente con el saldo de la entidad.
+- Registra pagos imputados a una o varias cuotas usando la transacción de 08.01 (pago, comprobante y caja incluidos).
+- Mantiene el estado de cada cuota: `pendiente`, `parcial`, `pagada`, `anulada`; `vencida` se deriva por fecha y saldo, sin job diario.
+- Anula cuotas sin pagos y planes completos con motivo; recalcula saldo y conserva las cuotas ya pagadas.
+- Revierte automáticamente las imputaciones cuando 08.04 anula un pago.
+- Expone un panel local de cuotas por vencer/vencidas y un contrato para que 9.2 lo consuma.
+- Lista, resume y exporta planes en CSV; **el PDF queda diferido y no tiene botón**.
+- **No** calcula intereses ni recargos, **no** hace cobro automático, **no** notifica por WhatsApp (solo enlace `wa.me`) y **no** elimina planes ni cuotas.
+
+### Estructura
+
+```text
+app/Modules/Pagos/
+├── Actions/PlanCuotas/           CrearPlanCuotasAction, ActualizarPlanCuotasAction,
+│                                 AnularPlanCuotasAction, AnularCuotaAction,
+│                                 RegistrarPagoPlanCuotasAction,
+│                                 ReversarImputacionesPagoAction,
+│                                 PlanCuotasPagoResultado
+├── Queries/PlanCuotas/           SaldoEntidadPagableQuery, GetPlanCuotasOpcionesQuery,
+│                                 GetPlanCuotasQuery, ListPlanesCuotasQuery,
+│                                 GetAlertasCuotasQuery
+├── Rules/PlanCuotas/             PlanCuotasRule, CuotaEstadoRule, CuotaPagoRule
+├── Models/                       PlanCuota, Cuota, CuotaPago
+├── Enums/                        EstadoPlanCuotas, EstadoCuota, EstadoCuotaPago
+├── Events/PlanCuotas/            PlanCuotasCreado, PlanCuotasActualizado,
+│                                 PlanCuotasAnulado, CuotaAnulada,
+│                                 CuotaPagoImputado, CuotaPagoReversado
+├── Listeners/PlanCuotas/         RecordPlanCuotasAudit
+├── Exceptions/PlanCuotas/        Códigos estables 404/409/422/503
+├── Http/Controllers/PlanCuotas/  PlanCuotas, Cuota, CuotaPago, Alerta, Export
+├── Http/Requests/PlanCuotas/     Store, Update, Anular plan/cuota, Registrar pago,
+│                                 Index, Index alertas
+├── Support/PlanCuotas/           Permisos, abilities, presenter, snapshots, CSV,
+│                                 settings, DTO SaldoEntidadPagable
+├── Contracts/PlanCuotas/         CuotasAlertaContract, EloquentCuotasAlerta,
+│                                 CuotaAlertaItem (para 9.2)
+└── routes-plan-cuotas.php
+```
+
+### Endpoints
+
+Prefijo `/api/pagos`. `routes-plan-cuotas.php` se carga antes que `routes-anulaciones.php` y `routes.php` para que `/planes-cuotas/...` no choque con `/{id}`.
+
+| Método | Ruta | Componente | Permiso |
+|---|---|---|---|
+| GET | `/planes-cuotas/opciones` | `GetPlanCuotasOpcionesQuery` | `plan_cuotas.ver` |
+| GET | `/planes-cuotas/alertas` | `GetAlertasCuotasQuery` | `plan_cuotas.ver` |
+| GET | `/planes-cuotas/exportar` | `ListPlanesCuotasQuery` + `PlanCuotasCsvExporter` | `plan_cuotas.exportar` |
+| GET | `/planes-cuotas` | `ListPlanesCuotasQuery` | `plan_cuotas.ver` |
+| POST | `/planes-cuotas` | `CrearPlanCuotasAction` | `plan_cuotas.crear` |
+| GET | `/planes-cuotas/{id}` | `GetPlanCuotasQuery` | `plan_cuotas.ver` |
+| PATCH | `/planes-cuotas/{id}` | `ActualizarPlanCuotasAction` | `plan_cuotas.editar` |
+| POST | `/planes-cuotas/{id}/anular` | `AnularPlanCuotasAction` | `plan_cuotas.anular` |
+| POST | `/planes-cuotas/{plan}/cuotas/{cuota}/anular` | `AnularCuotaAction` | `cuota.anular` |
+| POST | `/planes-cuotas/{plan}/pagos` | `RegistrarPagoPlanCuotasAction` | `pago.registrar` (+ `plan_cuotas.ver`) |
+| DELETE | `/planes-cuotas/{id}` | — | `409 PLAN_CUOTAS_DELETE_NOT_ALLOWED` |
+| DELETE | `/planes-cuotas/{plan}/cuotas/{cuota}` | — | `409 CUOTA_DELETE_NOT_ALLOWED` |
+
+Filtros del listado: `sucursal_id`, `paciente_id`, `paciente` (nombre snapshot), `estado`, `tipo_entidad`, `entidad_id`, `page`, `per_page` (máx. 50), `sort` (`created_at|monto_total|saldo_pendiente|estado`), `direction`. La respuesta incluye `data`, `links`, `meta`, `resumen` (`cantidad`, `monto_total`, `monto_pagado`, `saldo_pendiente`, `planes_activos`) y `can`.
+
+El panel de alertas filtra por `sucursal_id` y `estado` (`todas|por_vencer|vencida`), usa la ventana `dias_alerta_vencimiento` de 01.03 y registra el acceso como consulta sensible. El teléfono del tutor solo se devuelve con `tutor.ver_contacto`.
+
+### Modelo y schema
+
+- `plan_cuotas`: snapshots de sucursal, paciente y tutor; `monto_total`, `monto_pagado`, `monto_anulado`, `saldo_pendiente`, `estado` (`activo|completado|anulado`), `version` optimista y datos de anulación. Unique parcial `(tipo_entidad, entidad_id) WHERE estado='activo'`.
+- `cuota`: `numero`, `monto`, `monto_pagado`, `fecha_vencimiento`, `estado` (`pendiente|parcial|pagada|anulada`), motivo y auditoría de anulación. Unique `(plan_cuotas_id, numero)`.
+- `cuota_pago`: imputación con `monto`, `estado` (`vigente|anulado`), motivo y auditoría de anulación. Unique `(cuota_id, pago_id)`; un pago puede repartirse entre varias cuotas.
+- `monto_pagado` de la cuota y los tres totales del plan son cachés mantenidos por las Actions; la fuente de verdad son `cuota_pago` vigentes y las cuotas.
+- No se guarda `vencida`: `CuotaEstadoRule::efectivo()` la deriva comparando `fecha_vencimiento` con la fecha local.
+- Las FKs usan `RESTRICT`; los modelos bloquean `delete()` y la API responde `409`.
+
+### Reglas de cálculo
+
+- La suma de cuotas se valida en centavos con `bcmath` contra el saldo actual de la entidad. Si no coincide: `422 PLAN_CUOTAS_SUMA_INVALIDA` con `suma`, `saldo` y `diferencia`.
+- Un plan activo por entidad. El unique parcial es el respaldo de concurrencia; la Action responde `409 PLAN_CUOTAS_YA_EXISTE`.
+- Edición solo si el plan está activo y no tiene imputaciones, ni vigentes ni anuladas (`409 PLAN_CUOTAS_CON_PAGOS`). Se reemplazan las cuotas y se incrementa `version`; una versión vieja responde `409 PLAN_CUOTAS_VERSION_CONFLICTO`. El detalle expone `imputaciones_historicas` y `can.editar=false` cuando corresponde.
+- Anulación de cuota solo con `monto_pagado = 0` (`409 CUOTA_CON_PAGOS`). El saldo del plan baja por la parte impaga y `monto_anulado` sube.
+- Anulación de plan: las cuotas pagadas se conservan; las pendientes/parciales pasan a `anulada`; `saldo_pendiente = 0` y `monto_anulado` acumula la parte impaga. No devuelve dinero.
+- La entidad conserva su saldo derivado de 08.01; un nuevo plan puede cubrir el saldo restante.
+
+### Pago imputado y reversión
+
+`RegistrarPagoPlanCuotasAction`:
+
+1. Llama a `RegistrarPagoAction` de 08.01 **dentro de la misma transacción** con una sola línea de pago.
+2. Bloquea el plan después de que 08.01 tomó `secuencia_pago` (orden `secuencia_pago → plan`).
+3. Valida cada imputación contra el saldo de la cuota y la suma contra el monto del pago.
+4. Inserta `cuota_pago`, actualiza `cuota.monto_pagado`, el estado base y los totales del plan.
+5. Emite `CuotaPagoImputado` (bitácora no crítica) y devuelve `plan`, `pago` y `replay`.
+
+Idempotencia: se compara la clave de 08.01 y las imputaciones existentes. Si la clave existe con las mismas cuotas/montos devuelve `200 replay=true`; si difiere responde `409 CUOTA_PAGO_IDEMPOTENCIA_CONFLICTO`.
+
+`AnularPagoAction` de 08.04 invoca `ReversarImputacionesPagoAction` después de marcar el pago como anulado y dentro de su transacción. La reversión marca `cuota_pago.estado='anulado'`, recalcula `cuota.monto_pagado`, los estados base y los totales del plan, y emite `CuotaPagoReversado` (crítico). Si la bitácora falla, no se anula el pago.
+
+### Auditoría
+
+`PlanCuotasAuditEvent` + `RecordPlanCuotasAudit`, síncrono y fail-closed. Entidades/acciones: `plan_cuotas/CREAR`, `plan_cuotas/ACTUALIZAR`, `plan_cuotas/ANULAR`, `cuota/ANULAR`, `cuota/IMPUTAR`, `cuota/REVERSAR`. Una fila por sucursal del plan; snapshots solo con ids, montos, fechas y estados (sin nombres de pacientes). Si la bitácora falla: `503 AUDIT_UNAVAILABLE` y rollback.
+
+### Permisos
+
+Seeder `PlanCuotasPermissionSeeder`, marca `pagos.plan_cuotas` con `InitialPermissionMatrix`:
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `plan_cuotas.ver` | sí | sí | sí |
+| `plan_cuotas.crear` | sí | sí | no |
+| `plan_cuotas.editar` | sí | sí | no |
+| `plan_cuotas.anular` | sí | sí | no |
+| `cuota.anular` | sí | sí | no |
+| `plan_cuotas.exportar` | sí | sí | no |
+
+El pago del plan usa `pago.registrar` y `plan_cuotas.ver`; Recepción puede consultar y pagar, no crear/editar/anular/exportar. El código decide por permiso, nunca por nombre de rol.
+
+### Alertas y contrato para 9.2
+
+`GetAlertasCuotasQuery` devuelve cuotas `pendiente|parcial` con saldo y vencimiento dentro de la ventana o ya vencidas, solo de planes activos y sucursales accesibles. El teléfono se incluye solo con `tutor.ver_contacto`. El frontend arma el enlace `https://wa.me/...` con mensaje prellenado; **no envía automáticamente**.
+
+`CuotasAlertaContract` queda disponible para que 9.2 integre el panel. 9.2 no se implementó en esta entrega. 9.1 no consume todavía los totales de planes; la exportación CSV es la salida de esta etapa.
+
+### Migraciones y seeders
+
+- `2026_12_05_000000_create_plan_cuotas_table.php`
+- `2026_12_05_000100_create_cuota_table.php`
+- `2026_12_05_000200_create_cuota_pago_table.php`
+- `PlanCuotasPermissionSeeder`, `PlanCuotasAccionAuditadaSeeder`.
+- Matriz inicial y catálogo de acciones auditadas actualizados en `DatabaseSeeder`.
+
+`database/database.md` y `database/talitacumi_schema.sql` quedaron sincronizados con estas tablas.
+
+### Frontend
+
+Ruta `/pagos/planes-cuotas` (sidebar “Pagos y caja → Planes de cuotas”, permiso `plan_cuotas.ver`):
+
+- Listado con filtros por sucursal, paciente y estado, resumen y exportación CSV.
+- Detalle con cuotas, imputaciones, edición, anulación de cuota/plan y registro de pago.
+- Panel de alertas con filtro por estado y enlace WhatsApp condicionado por `tutor.ver_contacto`.
+- Modales de alta/edición, pago y anulación; fechas con el componente Flatpickr existente.
+- Sin botón de PDF.
+
+### Pruebas
+
+- Unit: `PlanCuotasRulesTest` (reglas puras de plan, cuota e imputación).
+- Feature: `PlanCuotasCrudTest`, `PlanCuotasPagoTest`, `PlanCuotasAlertaTest`, `PlanCuotasListadoTest`.
+- PostgreSQL: `PlanCuotasConstraintTest` (unique parcial, checks, FKs) y `PlanCuotasConcurrencyTest` (locks de secuencia y plan).
+- Regresión: SQLite `--filter=PlanCuotas` **51 passed, 6 skipped, 363 assertions**; suite completa SQLite (`php artisan test`) **1494 passed, 25 skipped, 7574 assertions**; PostgreSQL `phpunit.pgsql.xml --filter=PlanCuotas` **57 passed, 389 assertions**.
+- Frontend: `npm run build` sin errores.
+
+Resultado de la entrega: SQLite `--filter=PlanCuotas` **51 passed, 6 skipped, 363 assertions**; suite completa SQLite **1494 passed, 25 skipped, 7574 assertions** (los skipped son pruebas PostgreSQL-only); PostgreSQL `--filter=PlanCuotas` **57 passed, 389 assertions**; `npm run build` pasa sin errores.
+
+### Checklist 08.05/RF y RN
+
+| Requisito | Estado | Evidencia / pendiente |
+|---|---|---|
+| 08.05/RF-001 Crear plan | Implementado | `CrearPlanCuotasAction`; solo `inscripcion_sala`/`paquete_sesiones` |
+| 08.05/RF-002 Definir cuotas | Implementado | `PlanCuotasRule`; máximo configurable `PAGOS_PLAN_CUOTAS_MAX` |
+| 08.05/RF-003 Validar suma | Implementado | `bcmath` contra saldo; `PLAN_CUOTAS_SUMA_INVALIDA` |
+| 08.05/RF-004 Estados de cuota | Implementado | `EstadoCuota` + `vencida` derivada |
+| 08.05/RF-005 Actualización automática | Implementado | Pago y reversión recalculan cuota y plan |
+| 08.05/RF-006 Imputación de pagos | Implementado | `RegistrarPagoPlanCuotasAction` + `cuota_pago` |
+| 08.05/RF-007 Saldo del plan | Implementado | `saldo_pendiente` + resumen del listado |
+| 08.05/RF-008 Consulta del plan | Implementado | `GetPlanCuotasQuery` + detalle frontend |
+| 08.05/RF-009 Alertas de vencimiento | Parcial | Panel local + `CuotasAlertaContract`; 9.2 no implementado |
+| 08.05/RF-010 Anulación de cuota | Implementado | `AnularCuotaAction`; solo sin pagos |
+| 08.05/RF-011 Recalcular al anular | Implementado | `monto_anulado`, `saldo_pendiente` y tests |
+| 08.05/RF-012 Bloqueo con pagos | Implementado | `PLAN_CUOTAS_CON_PAGOS`; versión optimista |
+| 08.05/RF-013 Listado filtrable | Implementado | Filtros, resumen y CSV; PDF diferido |
+| 08.05/RF-014 Bitácora | Implementado | Eventos + listener fail-closed |
+| 08.05/RF-015 Control por sucursal | Implementado | `UserBranchAccessContract`; 404 fuera de alcance |
+| 08.05/RF-016 Enlace WhatsApp | Implementado | `wa.me` solo con `tutor.ver_contacto`; sin envío automático |
+| 08.05/RN-001 Plan opcional | Implementado | No se crea automáticamente |
+| 08.05/RN-002 Suma igual al saldo | Implementado | Validación en creación y edición |
+| 08.05/RN-003 Fechas de vencimiento | Implementado | Fecha obligatoria por cuota |
+| 08.05/RN-004 Imputación a una o varias cuotas | Implementado | `cuota_pago` N:M con montos |
+| 08.05/RN-005 Sin intereses ni recargos | Implementado | No hay cálculo de mora |
+| 08.05/RN-006 Bloqueo de modificación | Implementado | Solo plan activo sin pagos; anular y recrear |
+| 08.05/RN-007 Anulación con motivo | Implementado | Motivo obligatorio + permiso |
+| 08.05/RN-008 Recalculo al anular | Implementado | Saldo de plan y entidad derivada |
+| 08.05/RN-009 Alertas integradas | Parcial | Contrato y panel local; consumo por 9.2 pendiente |
+| 08.05/RN-010 Acceso por sucursal | Implementado | Alcance en listado, detalle, acciones y alertas |
+| 08.05/RN-011 Trazabilidad completa | Implementado | Bitácora de crear/editar/imputar/anular/reversar |
+| CA-001 a CA-010 | Cubiertos | Tests de flujo, caja, alertas, WhatsApp y alcance |
+| RNF-001 / RNF-002 | Cumple por diseño | Transacción e índices; sin benchmark formal de 2.000 |
+| RNF-003 a RNF-007 | Fuera de alcance / infraestructura | Auth, HTTPS, backups |
+| RNF-008 | Implementado | Alta en 2 pasos desde el listado |
+| RNF-009 | Cumple por diseño | Índices por sucursal/estado y consultas agregadas |
+| RNF-010 | Parcial | CSV y `wa.me`; PDF diferido sin botón |
+| RNF-011 | Implementado | `PAGOS_PLAN_CUOTAS_MAX` + migraciones versionadas |
+| RNF-012 | Implementado | Bitácora fail-closed |
+
+### Riesgos y pendientes
+
+1. **06 — Entidades pagables:** `PayableEntityContract` sigue en stub (`503`). La creación real y los pagos de plan quedan bloqueados hasta que 06 conecte el contrato; las pruebas usan `FakePayableEntityContract`.
+2. **9.2 — Alertas de próximo pago:** no existe todavía. 08.05 deja el panel local y `CuotasAlertaContract`; la integración queda para 9.2.
+3. **9.1 — Reportes:** no se tocó. La exportación CSV de planes está disponible; los reportes de ingresos no descuentan planes automáticamente.
+4. **PDF:** diferido; `can.pdf=false` y no hay botón.
+5. **Concurrencia:** el orden de locks es `secuencia_pago → plan`; la anulación de 08.04 ya posee pago y secuencia antes de revertir. Cubierto por pruebas PostgreSQL.

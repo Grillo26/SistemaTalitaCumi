@@ -1,0 +1,753 @@
+<div class="space-y-6">
+  <app-page-breadcrumb pageTitle="Planes de cuotas" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">Planes de cuotas</h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        Planificación de pagos para inscripciones y paquetes, con vencimientos, pagos imputados y
+        alertas.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      @if (abilities().export) {
+        <button
+          app-button
+          variant="outline"
+          type="button"
+          [disabled]="exporting()"
+          (click)="exportar()"
+        >
+          {{ exporting() ? 'Exportando…' : 'Exportar CSV' }}
+        </button>
+      }
+      @if (abilities().create) {
+        <button app-button type="button" (click)="abrirCrear()">Nuevo plan</button>
+      }
+    </div>
+  </div>
+
+  @if (listError(); as message) {
+    <app-alert variant="error" title="No se pudo cargar el listado" [message]="message" />
+  }
+
+  <div class="flex flex-wrap gap-2">
+    <button
+      app-button
+      [variant]="tab() === 'planes' ? 'primary' : 'outline'"
+      size="sm"
+      type="button"
+      (click)="cambiarTab('planes')"
+    >
+      Planes
+    </button>
+    <button
+      app-button
+      [variant]="tab() === 'alertas' ? 'primary' : 'outline'"
+      size="sm"
+      type="button"
+      (click)="cambiarTab('alertas')"
+    >
+      Alertas de vencimiento
+    </button>
+  </div>
+
+  @if (tab() === 'planes') {
+    <app-component-card title="Filtros">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Sucursal</label
+          >
+          <app-select-field
+            [options]="sucursalOptions()"
+            [value]="filters.sucursal_id"
+            ariaLabel="Filtrar por sucursal"
+            (valueChange)="filters.sucursal_id = $event"
+          />
+        </div>
+        <div>
+          <label
+            class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            for="filtro-plan-paciente"
+          >
+            Paciente
+          </label>
+          <input
+            app-input
+            id="filtro-plan-paciente"
+            type="text"
+            placeholder="Nombre del paciente"
+            [(ngModel)]="filters.paciente"
+            (keyup.enter)="applyFilters()"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Estado</label
+          >
+          <app-select-field
+            [options]="estadoOptions()"
+            [value]="filters.estado"
+            ariaLabel="Filtrar por estado"
+            (valueChange)="filters.estado = $event"
+          />
+        </div>
+        <div class="flex items-end gap-2">
+          <button app-button type="button" (click)="applyFilters()">Aplicar</button>
+          <button app-button variant="outline" type="button" (click)="clearFilters()">
+            Limpiar
+          </button>
+        </div>
+      </div>
+    </app-component-card>
+
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div
+        class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+      >
+        <p class="text-xs text-gray-500 dark:text-gray-400">Planes</p>
+        <p class="mt-1 text-lg font-semibold text-gray-800 dark:text-white/90">
+          {{ resumen().cantidad }}
+        </p>
+      </div>
+      <div
+        class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+      >
+        <p class="text-xs text-gray-500 dark:text-gray-400">Activos</p>
+        <p class="mt-1 text-lg font-semibold text-gray-800 dark:text-white/90">
+          {{ resumen().planes_activos }}
+        </p>
+      </div>
+      <div
+        class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+      >
+        <p class="text-xs text-gray-500 dark:text-gray-400">Monto total</p>
+        <p class="mt-1 text-lg font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(resumen().monto_total) }}
+        </p>
+      </div>
+      <div
+        class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+      >
+        <p class="text-xs text-gray-500 dark:text-gray-400">Pagado</p>
+        <p class="mt-1 text-lg font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(resumen().monto_pagado) }}
+        </p>
+      </div>
+      <div
+        class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
+      >
+        <p class="text-xs text-gray-500 dark:text-gray-400">Saldo pendiente</p>
+        <p class="mt-1 text-lg font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(resumen().saldo_pendiente) }}
+        </p>
+      </div>
+    </div>
+
+    <app-component-card title="Planes registrados">
+      <div class="mb-3 text-sm text-gray-500 dark:text-gray-400">{{ total() }} planes</div>
+
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead
+            app-table-header
+            class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+          >
+            <tr app-table-row>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Paciente
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Entidad
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Sucursal
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Total
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Saldo
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Cuotas
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Próximo vencimiento
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Estado
+              </th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (row of rows(); track row.id) {
+              <tr app-table-row class="cursor-pointer" (click)="openPlan(row.id)">
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  <span class="font-medium text-gray-800 dark:text-white/90">{{
+                    row.paciente_nombre
+                  }}</span>
+                  @if (row.paciente_codigo) {
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{
+                      row.paciente_codigo
+                    }}</span>
+                  }
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  {{ row.entidad_referencia }}
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">#{{ row.id }}</span>
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  {{ row.sucursal_nombre }}
+                </td>
+                <td
+                  app-table-cell
+                  class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300"
+                >
+                  {{ formatBs(row.monto_total) }}
+                </td>
+                <td
+                  app-table-cell
+                  class="px-4 py-4 text-end text-sm font-medium text-gray-800 dark:text-white/90"
+                >
+                  {{ formatBs(row.saldo_pendiente) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  {{ row.cuotas_pendientes }}/{{ row.cuotas_cantidad }}
+                  @if (row.cuotas_vencidas > 0) {
+                    <app-badge color="error" variant="light" size="sm"
+                      >{{ row.cuotas_vencidas }} vencidas</app-badge
+                    >
+                  }
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  {{ row.proximo_vencimiento ? formatFecha(row.proximo_vencimiento) : '—' }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm">
+                  <app-badge [color]="estadoPlanColor(row.estado)" variant="light" size="sm">
+                    {{ row.estado_label }}
+                  </app-badge>
+                </td>
+              </tr>
+            } @empty {
+              <tr app-table-row>
+                <td
+                  app-table-cell
+                  colspan="8"
+                  class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400"
+                >
+                  {{ loading() ? 'Cargando planes…' : 'No hay planes con esos filtros.' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-4 flex justify-end">
+        <app-pagination
+          [currentPage]="page()"
+          [totalPages]="lastPage()"
+          variant="text-icon"
+          (pageChange)="goToPage($event)"
+        />
+      </div>
+    </app-component-card>
+  } @else {
+    <app-component-card title="Filtros de alertas">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Sucursal</label
+          >
+          <app-select-field
+            [options]="sucursalOptions()"
+            [value]="alertasFilters.sucursal_id"
+            ariaLabel="Filtrar alertas por sucursal"
+            (valueChange)="alertasFilters.sucursal_id = $event"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Estado</label
+          >
+          <app-select-field
+            [options]="alertaOptions"
+            [value]="alertasFilters.estado"
+            ariaLabel="Filtrar alertas por estado"
+            (valueChange)="setAlertaEstado($event)"
+          />
+        </div>
+        <div class="flex items-end gap-2">
+          <button app-button type="button" (click)="applyAlertasFilters()">Aplicar</button>
+          <button app-button variant="outline" type="button" (click)="clearAlertasFilters()">
+            Limpiar
+          </button>
+        </div>
+      </div>
+      <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+        Ventana de alerta: {{ diasAlerta() }} días. Las cuotas vencidas se calculan por fecha; no se
+        modifica su estado guardado.
+      </p>
+    </app-component-card>
+
+    @if (alertasError(); as message) {
+      <app-alert variant="error" title="No se pudieron cargar las alertas" [message]="message" />
+    }
+
+    <app-component-card title="Cuotas por vencer y vencidas">
+      <div class="mb-3 text-sm text-gray-500 dark:text-gray-400">
+        {{ alertasTotal() }} cuotas en alerta
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead
+            app-table-header
+            class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+          >
+            <tr app-table-row>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Paciente
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Tutor
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Entidad
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Cuota
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Vence
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Saldo
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Estado
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Acciones
+              </th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (alerta of alertas(); track alerta.cuota_id) {
+              <tr app-table-row>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  <span class="font-medium text-gray-800 dark:text-white/90">{{
+                    alerta.paciente_nombre
+                  }}</span>
+                  @if (alerta.paciente_codigo) {
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{
+                      alerta.paciente_codigo
+                    }}</span>
+                  }
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  {{ alerta.tutor_nombre }}
+                  @if (alerta.telefono) {
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{
+                      alerta.telefono
+                    }}</span>
+                  }
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  {{ alerta.entidad_referencia }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  N° {{ alerta.numero }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatFecha(alerta.fecha_vencimiento) }}
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">
+                    {{
+                      alerta.dias_para_vencer < 0
+                        ? 'hace ' + alerta.dias_para_vencer * -1 + ' días'
+                        : 'en ' + alerta.dias_para_vencer + ' días'
+                    }}
+                  </span>
+                </td>
+                <td
+                  app-table-cell
+                  class="px-4 py-4 text-end text-sm font-medium text-gray-800 dark:text-white/90"
+                >
+                  {{ formatBs(alerta.saldo) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm">
+                  <app-badge [color]="estadoCuotaColor(alerta.estado)" variant="light" size="sm">{{
+                    alerta.estado_label
+                  }}</app-badge>
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm">
+                  <div class="flex flex-wrap justify-end gap-2">
+                    @if (whatsappLink(alerta); as link) {
+                      <a
+                        app-button
+                        variant="outline"
+                        size="sm"
+                        [href]="link"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Abrir WhatsApp con el tutor. No envía el mensaje automáticamente."
+                      >
+                        WhatsApp
+                      </a>
+                    }
+                    <button
+                      app-button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      (click)="verPlanDesdeAlerta(alerta)"
+                    >
+                      Ver plan
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr app-table-row>
+                <td
+                  app-table-cell
+                  colspan="8"
+                  class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400"
+                >
+                  {{ alertasLoading() ? 'Cargando alertas…' : 'Sin cuotas próximas a vencer.' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-4 flex justify-end">
+        <app-pagination
+          [currentPage]="alertasPage()"
+          [totalPages]="alertasLastPage()"
+          variant="text-icon"
+          (pageChange)="goToAlertasPage($event)"
+        />
+      </div>
+    </app-component-card>
+  }
+</div>
+
+<app-modal
+  [open]="detailOpen()"
+  title="Detalle del plan de cuotas"
+  size="xl"
+  (closed)="closeDetail()"
+>
+  <div modal-body class="space-y-5">
+    @if (detailLoading()) {
+      <p class="text-sm text-gray-500 dark:text-gray-400">Cargando el plan…</p>
+    } @else if (selected(); as plan) {
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p class="text-base font-semibold text-gray-800 dark:text-white/90">
+            {{ plan.entidad_referencia }}
+          </p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            {{ plan.paciente_nombre }} · {{ plan.tutor_nombre }} · {{ plan.sucursal_nombre }}
+          </p>
+        </div>
+        <app-badge [color]="estadoPlanColor(plan.estado)" variant="light" size="sm">{{
+          plan.estado_label
+        }}</app-badge>
+      </div>
+
+      <dl
+        class="grid gap-3 rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-800 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div>
+          <dt class="text-gray-500 dark:text-gray-400">Monto total</dt>
+          <dd class="font-semibold text-gray-800 dark:text-white/90">
+            {{ formatBs(plan.monto_total) }}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-gray-500 dark:text-gray-400">Pagado</dt>
+          <dd class="font-semibold text-gray-800 dark:text-white/90">
+            {{ formatBs(plan.monto_pagado) }}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-gray-500 dark:text-gray-400">Anulado</dt>
+          <dd class="font-semibold text-gray-800 dark:text-white/90">
+            {{ formatBs(plan.monto_anulado) }}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-gray-500 dark:text-gray-400">Saldo pendiente</dt>
+          <dd class="font-semibold text-gray-800 dark:text-white/90">
+            {{ formatBs(plan.saldo_pendiente) }}
+          </dd>
+        </div>
+      </dl>
+
+      @if (plan.motivo_anulacion) {
+        <app-alert
+          variant="warning"
+          title="Motivo de anulación"
+          [message]="plan.motivo_anulacion"
+        />
+      }
+
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead
+            app-table-header
+            class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+          >
+            <tr app-table-row>
+              <th
+                app-table-cell
+                class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                N°
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Vencimiento
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Monto
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Pagado
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Saldo
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Estado
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Acciones
+              </th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (cuota of plan.cuotas; track cuota.id) {
+              <tr app-table-row>
+                <td
+                  app-table-cell
+                  class="px-3 py-3 text-sm font-medium text-gray-800 dark:text-white/90"
+                >
+                  {{ cuota.numero }}
+                </td>
+                <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatFecha(cuota.fecha_vencimiento) }}
+                  @if (cuota.estado_efectivo === 'vencida') {
+                    <span class="block text-xs text-error-500"
+                      >Vencida hace {{ cuota.dias_para_vencer * -1 }} días</span
+                    >
+                  }
+                </td>
+                <td
+                  app-table-cell
+                  class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                >
+                  {{ formatBs(cuota.monto) }}
+                </td>
+                <td
+                  app-table-cell
+                  class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                >
+                  {{ formatBs(cuota.monto_pagado) }}
+                </td>
+                <td
+                  app-table-cell
+                  class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                >
+                  {{ formatBs(cuota.saldo) }}
+                </td>
+                <td app-table-cell class="px-3 py-3 text-sm">
+                  <app-badge
+                    [color]="estadoCuotaColor(cuota.estado_efectivo)"
+                    variant="light"
+                    size="sm"
+                  >
+                    {{ cuota.estado_label }}
+                  </app-badge>
+                  @if (cuota.cuota_pagos.length > 0) {
+                    <ul class="mt-2 space-y-1 text-xs text-gray-500 dark:text-gray-400">
+                      @for (imputacion of cuota.cuota_pagos; track imputacion.id) {
+                        <li>
+                          {{ imputacion.pago?.numero_comprobante ?? 'Pago #' + imputacion.pago_id }}
+                          · {{ formatBs(imputacion.monto) }} · {{ imputacion.estado_label }}
+                        </li>
+                      }
+                    </ul>
+                  }
+                </td>
+                <td app-table-cell class="px-3 py-3 text-end text-sm">
+                  <div class="flex flex-wrap justify-end gap-2">
+                    @if (cuota.puede_pagar) {
+                      <button
+                        app-button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        (click)="abrirPago(cuota.id)"
+                      >
+                        Pagar
+                      </button>
+                    }
+                    @if (cuota.puede_anular) {
+                      <button
+                        app-button
+                        variant="destructive"
+                        size="sm"
+                        type="button"
+                        (click)="abrirAnularCuota(cuota)"
+                      >
+                        Anular
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr app-table-row>
+                <td
+                  app-table-cell
+                  colspan="7"
+                  class="px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400"
+                >
+                  El plan no tiene cuotas.
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    @if (selected(); as plan) {
+      @if (plan.can.editar) {
+        <button app-button variant="outline" type="button" (click)="abrirEditar()">
+          Editar plan
+        </button>
+      }
+      @if (plan.can.anular) {
+        <button app-button variant="destructive" type="button" (click)="abrirAnularPlan()">
+          Anular plan
+        </button>
+      }
+      @if (plan.can.registrar_pago) {
+        <button app-button type="button" (click)="abrirPago()">Registrar pago</button>
+      }
+    }
+    <button app-button variant="outline" type="button" (click)="closeDetail()">Cerrar</button>
+  </div>
+</app-modal>
+
+@if (formOpen()) {
+  <app-plan-cuotas-form-modal
+    [open]="true"
+    [plan]="editingPlan()"
+    [maxCuotas]="opciones().max_cuotas"
+    [payableEntities]="opciones().payable_entities"
+    [hoy]="opciones().hoy"
+    (closed)="cerrarForm()"
+    (saved)="onPlanSaved($event)"
+  />
+}
+
+@if (pagoOpen()) {
+  @if (pagoPlan(); as plan) {
+    <app-plan-cuotas-pago-modal
+      [open]="true"
+      [plan]="plan"
+      [cuotaInicialId]="pagoCuotaId()"
+      [hoy]="opciones().hoy"
+      (closed)="cerrarPago()"
+      (paid)="onPagoRegistrado($event)"
+    />
+  }
+}
+
+@if (anularOpen()) {
+  @if (anularPlan(); as plan) {
+    <app-plan-cuotas-anular-modal
+      [open]="true"
+      [mode]="anularMode()"
+      [plan]="plan"
+      [cuota]="anularCuota()"
+      (closed)="cerrarAnular()"
+      (annulled)="onPlanAnulado($event)"
+    />
+  }
+}

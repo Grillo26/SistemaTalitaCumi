@@ -27,6 +27,8 @@ final class PagosModule
 
     public const MARCA_ANULACIONES = 'pagos.anulaciones';
 
+    public const MARCA_PLAN_CUOTAS = 'pagos.plan_cuotas';
+
     public const LEYENDA_CONFIG_PREFIJO = 'comprobante.prefijo';
 
     public const LEYENDA_CONFIG_FORMATO = 'comprobante.formato';

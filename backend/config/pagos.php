@@ -7,6 +7,12 @@ return [
     'export_max_rows' => (int) env('PAGOS_EXPORT_MAX_ROWS', 10000),
 
     /*
+    | Plan de cuotas (08.05/RNF-011). La ventana de alertas reutiliza
+    | `dias_alerta_vencimiento` de 01.03.
+    */
+    'plan_cuotas_max' => (int) env('PAGOS_PLAN_CUOTAS_MAX', 12),
+
+    /*
     | Comprobante imprimible (08.02).
     */
     'comprobante' => [

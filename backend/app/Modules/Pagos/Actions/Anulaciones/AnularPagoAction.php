@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\Organizacion\Contracts\UserBranchAccessContract;
 use App\Modules\Pacientes\Contracts\PatientDirectoryContract;
 use App\Modules\Pagos\Actions\Comprobantes\EmitirComprobanteAnulacionAction;
+use App\Modules\Pagos\Actions\PlanCuotas\ReversarImputacionesPagoAction;
 use App\Modules\Pagos\Contracts\Anulaciones\VentaMaterialAnulacionContract;
 use App\Modules\Pagos\Enums\EstadoPago;
 use App\Modules\Pagos\Events\PagoAnulado;
@@ -51,6 +52,7 @@ final class AnularPagoAction
         private readonly AnulacionSettings $settings,
         private readonly EmitirComprobanteAnulacionAction $comprobante,
         private readonly VentaMaterialAnulacionContract $ventaMaterial,
+        private readonly ReversarImputacionesPagoAction $reversarImputaciones,
     ) {}
 
     /**
@@ -171,6 +173,13 @@ final class AnularPagoAction
                 ])->save();
 
                 $pago->refresh();
+
+                ($this->reversarImputaciones)(
+                    pagoId: (int) $pago->id,
+                    actorId: (int) $actor->id,
+                    motivo: 'Anulación de pago: '.$motivo->nombre,
+                    ip: $ip,
+                );
 
                 if ($ventaMaterialId !== null) {
                     $this->ventaMaterial->registrarDevolucionPorAnulacion(

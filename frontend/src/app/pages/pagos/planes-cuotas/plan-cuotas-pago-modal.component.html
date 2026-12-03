@@ -1,0 +1,217 @@
+<app-modal
+  [open]="open"
+  title="Registrar pago del plan"
+  subtitle="El pago se imputa a las cuotas seleccionadas y genera su comprobante. Si una cuota ya no tiene saldo, recargá el plan."
+  size="xl"
+  (closed)="close()"
+>
+  <div modal-body class="space-y-5">
+    @if (formError(); as message) {
+      <app-alert variant="error" title="No se pudo registrar el pago" [message]="message" />
+    }
+
+    <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p class="text-sm font-semibold text-gray-800 dark:text-white/90">
+            {{ plan.entidad_referencia }}
+          </p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            {{ plan.paciente_nombre }} · {{ plan.tutor_nombre }} · {{ plan.sucursal_nombre }}
+          </p>
+        </div>
+        <div class="text-right">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Saldo del plan</p>
+          <p class="text-base font-semibold text-gray-800 dark:text-white/90">
+            {{ formatBs(plan.saldo_pendiente) }}
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+      <p class="text-sm font-semibold text-gray-800 dark:text-white/90">1. Cuotas a pagar</p>
+
+      <div class="mt-3 overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead
+            app-table-header
+            class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+          >
+            <tr app-table-row>
+              <th
+                app-table-cell
+                class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              ></th>
+              <th
+                app-table-cell
+                class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Cuota
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Vence
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-2 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Saldo
+              </th>
+              <th
+                app-table-cell
+                class="px-3 py-2 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Monto a imputar
+              </th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (imputacion of imputaciones(); track imputacion.cuotaId) {
+              <tr app-table-row>
+                <td app-table-cell class="px-3 py-3">
+                  <input
+                    type="checkbox"
+                    class="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+                    [checked]="imputacion.seleccionada"
+                    [attr.aria-label]="'Seleccionar cuota ' + imputacion.numero"
+                    (change)="toggle(imputacion.cuotaId, $any($event.target).checked)"
+                  />
+                </td>
+                <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                  N° {{ imputacion.numero }}
+                </td>
+                <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatFecha(imputacion.fecha) }}
+                </td>
+                <td
+                  app-table-cell
+                  class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                >
+                  {{ formatBs(imputacion.saldo) }}
+                </td>
+                <td app-table-cell class="px-3 py-3">
+                  <input
+                    app-input
+                    type="text"
+                    inputmode="decimal"
+                    class="max-w-40"
+                    [disabled]="!imputacion.seleccionada"
+                    [ngModel]="imputacion.monto"
+                    (ngModelChange)="actualizarMonto(imputacion.cuotaId, $event)"
+                    [attr.aria-label]="'Monto a imputar a la cuota ' + imputacion.numero"
+                  />
+                </td>
+              </tr>
+            } @empty {
+              <tr app-table-row>
+                <td
+                  app-table-cell
+                  colspan="5"
+                  class="px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400"
+                >
+                  El plan no tiene cuotas pendientes de pago.
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span class="text-gray-500 dark:text-gray-400">
+          Cuotas seleccionadas:
+          <strong class="text-gray-800 dark:text-white/90">{{ seleccionadas().length }}</strong>
+        </span>
+        <span class="text-gray-500 dark:text-gray-400">
+          Monto del pago:
+          <strong class="text-gray-800 dark:text-white/90">{{ formatBs(total()) }}</strong>
+        </span>
+      </div>
+    </div>
+
+    <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+      <p class="text-sm font-semibold text-gray-800 dark:text-white/90">2. Datos del pago</p>
+
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Medio de pago *</label
+          >
+          <app-select-field
+            [options]="medios"
+            [value]="medioPago()"
+            ariaLabel="Medio de pago"
+            (valueChange)="medioPago.set($event)"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Fecha de pago
+          </label>
+          <app-inscripcion-date-input
+            ariaLabel="Fecha de pago"
+            [ngModel]="fechaPago()"
+            (ngModelChange)="fechaPago.set($event)"
+          />
+        </div>
+      </div>
+
+      @if (medioPago() === 'qr') {
+        <div class="mt-3">
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Referencia QR *</label
+          >
+          <input
+            app-input
+            type="text"
+            placeholder="Número o código de la operación"
+            [ngModel]="referencia()"
+            (ngModelChange)="referencia.set($event)"
+          />
+        </div>
+      }
+
+      @if (fechaFutura()) {
+        <div class="mt-3">
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Motivo de la fecha futura *
+          </label>
+          <input
+            app-input
+            type="text"
+            placeholder="Detalle del motivo autorizado"
+            [ngModel]="motivoFechaFutura()"
+            (ngModelChange)="motivoFechaFutura.set($event)"
+          />
+        </div>
+      }
+
+      <div class="mt-3">
+        <app-alert
+          variant="info"
+          title="Se emite un comprobante"
+          message="El pago se registra con la clave de idempotencia de esta operación. Si reintentás con la misma clave, no se duplica."
+        />
+      </div>
+
+      @if (total() <= 0) {
+        <p class="mt-2 text-sm text-warning-600 dark:text-warning-400">
+          Seleccioná al menos una cuota e ingresá un monto mayor a cero.
+        </p>
+      }
+    </div>
+  </div>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="close()">
+      Cancelar
+    </button>
+    <button app-button type="button" [disabled]="!puedeConfirmar()" (click)="confirmar()">
+      {{ submitting() ? 'Registrando…' : 'Registrar pago de ' + formatBs(total()) }}
+    </button>
+  </div>
+</app-modal>

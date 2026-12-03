@@ -148,7 +148,9 @@ export const routes: Routes = [
         canActivate: [permissionGuard],
         data: { permission: 'comprobante.ver' },
         loadChildren: () =>
-          import('./pages/pagos/comprobantes/comprobantes.routes').then((m) => m.COMPROBANTES_ROUTES),
+          import('./pages/pagos/comprobantes/comprobantes.routes').then(
+            (m) => m.COMPROBANTES_ROUTES,
+          ),
         title: 'Comprobantes | TalitaCumi',
       },
       {
@@ -158,6 +160,16 @@ export const routes: Routes = [
         loadChildren: () =>
           import('./pages/pagos/anulaciones/anulaciones.routes').then((m) => m.ANULACIONES_ROUTES),
         title: 'Anulaciones de pagos | TalitaCumi',
+      },
+      {
+        path: 'pagos/planes-cuotas',
+        canActivate: [permissionGuard],
+        data: { permission: 'plan_cuotas.ver' },
+        loadChildren: () =>
+          import('./pages/pagos/planes-cuotas/planes-cuotas.routes').then(
+            (m) => m.PLANES_CUOTAS_ROUTES,
+          ),
+        title: 'Planes de cuotas | TalitaCumi',
       },
       {
         path: 'pagos/caja/cierres',

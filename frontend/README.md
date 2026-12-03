@@ -2032,3 +2032,56 @@ Acciones reutilizadas: `POST /api/agenda-turnos/cambios-turnos/turnos/{id}/repro
 **Permisos:** `anulacion.ver` para la ruta/listado; `pago.anular` para el botón y el POST; `anulacion.exportar` para el CSV; `comprobante.ver` para el visor. Recepción no accede por defecto.
 
 **Estado:** flujo de anulación, listado, reporte CSV, vista previa, comprobante, ajuste en caja y avisos implementados contra la API real. `npm run build` pasa sin errores. Pendientes: PDF del reporte y CRUD de motivos (dependen de confirmación).
+
+---
+
+### 44. Planes de cuotas (08.05)
+
+**Rutas:** `/pagos/planes-cuotas` con carga diferida y `permissionGuard` `plan_cuotas.ver`.
+
+**Entrada de sidebar:** `Pagos y caja → Planes de cuotas` (visible con `plan_cuotas.ver`).
+
+**Archivos:**
+
+- `src/app/pages/pagos/planes-cuotas/planes-cuotas.routes.ts`
+- `src/app/pages/pagos/planes-cuotas/planes-cuotas.page.ts` / `.html`
+- `src/app/pages/pagos/planes-cuotas/planes-cuotas.models.ts`
+- `src/app/pages/pagos/planes-cuotas/planes-cuotas.service.ts`
+- `src/app/pages/pagos/planes-cuotas/plan-cuotas-form-modal.component.ts` / `.html`
+- `src/app/pages/pagos/planes-cuotas/plan-cuotas-pago-modal.component.ts` / `.html`
+- `src/app/pages/pagos/planes-cuotas/plan-cuotas-anular-modal.component.ts` / `.html`
+- Integración en `src/app/app.routes.ts` y `src/app/layout/shell/app-sidebar/app-sidebar.component.ts`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/pagos/planes-cuotas/opciones` | Sucursales, estados, máximo de cuotas, ventana de alerta y `payable_entities` |
+| GET | `/api/pagos/planes-cuotas` | Listado paginado + resumen + `can` |
+| GET | `/api/pagos/planes-cuotas/{id}` | Detalle del plan y cuotas |
+| GET | `/api/pagos/planes-cuotas/alertas` | Cuotas por vencer/vencidas |
+| GET | `/api/pagos/planes-cuotas/exportar` | CSV con BOM |
+| POST | `/api/pagos/planes-cuotas` | Crear plan |
+| PATCH | `/api/pagos/planes-cuotas/{id}` | Editar plan sin pagos |
+| POST | `/api/pagos/planes-cuotas/{id}/anular` | Anular plan |
+| POST | `/api/pagos/planes-cuotas/{plan}/cuotas/{cuota}/anular` | Anular cuota |
+| POST | `/api/pagos/planes-cuotas/{plan}/pagos` | Registrar pago imputado |
+| GET | `/api/pagos/buscar-entidades?q=` | Buscar inscripción/paquete (08.01) |
+| GET | `/api/pagos/entidades/{tipo}/{id}/historial` | Saldo vigente de la entidad (08.01) |
+
+**Funcionalidad:**
+
+- Listado con filtros por sucursal, paciente y estado; paginación de 20; resumen de planes, activos, total, pagado y saldo; exportación CSV con `plan_cuotas.exportar`.
+- Alta en 2 pasos: buscar la entidad por paciente, elegirla, tomar su saldo vigente y distribuir las cuotas. La suma se compara en centavos contra el saldo; si el backend detecta un cambio de saldo, muestra `suma`, `saldo` y `diferencia` y actualiza el saldo del formulario.
+- Edición solo si `can.editar`: se reemplazan las cuotas y se envía `version`; un conflicto de versión pide recargar. Si el plan tiene imputaciones (aunque hayan sido anuladas), el backend responde `PLAN_CUOTAS_CON_PAGOS` y se sugiere anular y recrear.
+- Detalle con cuotas, vencimientos, montos, pagado, saldo, estado efectivo (`vencida` incluida), imputaciones por cuota y acciones **Pagar**, **Anular cuota**, **Editar plan** y **Anular plan** según `can`.
+- Pago: selección de una o varias cuotas, monto editable por cuota, total calculado, medio efectivo/QR, referencia QR obligatoria, fecha opcional y motivo si es futura. La clave de idempotencia se genera al abrir el modal y evita duplicados al reintentar. Al confirmar se actualiza el plan y se refresca el listado.
+- Anulación de cuota/plan: motivo obligatorio, aviso de que no devuelve dinero y recálculo del saldo. La anulación del plan conserva las cuotas pagadas y anula las impagas.
+- Panel de alertas con filtro por sucursal y estado (`todas`, `por_vencer`, `vencida`), ventana configurable y “Ver plan”. El enlace **WhatsApp** usa `https://wa.me/...` con mensaje prellenado y solo aparece si el backend devuelve teléfono (permiso `tutor.ver_contacto`); nunca envía automáticamente.
+- Sin botón de PDF: `can.pdf=false`.
+
+**Componentes reutilizados:** `app-page-breadcrumb`, `app-component-card`, `app-button`, `app-badge`, `app-alert`, `app-modal`, `app-pagination`, `TABLE_IMPORTS`, `input[app-input]`, `app-select-field`, Flatpickr (`app-inscripcion-date-input`), `ToastService`. Sin NgModules; `@if/@for`; español; sin datos mock.
+
+**Permisos de UI:** `plan_cuotas.ver` para la ruta y el panel; `plan_cuotas.crear`, `plan_cuotas.editar`, `plan_cuotas.anular`, `cuota.anular`, `plan_cuotas.exportar` según `can`; `pago.registrar` + `plan_cuotas.ver` para pagar. Recepción consulta y paga, no crea/edita/anula/exporta.
+
+**Estado:** listado, detalle, alta/edición, pago, anulación, alertas, WhatsApp y CSV implementados contra la API real. `npm run build` pasa sin errores. Pendientes: PDF (diferido, sin botón), integración de 06 para que existan entidades reales y consumo del panel por 9.2.

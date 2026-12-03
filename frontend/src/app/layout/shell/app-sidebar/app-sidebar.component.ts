@@ -172,6 +172,11 @@ export class AppSidebarComponent {
           permission: 'anulacion.ver',
         },
         {
+          name: 'Planes de cuotas',
+          path: '/pagos/planes-cuotas',
+          permission: 'plan_cuotas.ver',
+        },
+        {
           name: 'Comprobantes',
           path: '/pagos/comprobantes',
           permission: 'comprobante.ver',

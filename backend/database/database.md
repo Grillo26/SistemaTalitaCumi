@@ -597,20 +597,31 @@ erDiagram
         bigint id PK
         varchar tipo_entidad
         bigint entidad_id
+        bigint sucursal_id FK
+        bigint paciente_id FK
+        bigint tutor_id FK
         numeric monto_total
+        numeric monto_pagado
+        numeric monto_anulado
+        numeric saldo_pendiente
         varchar estado
+        int version
     }
     cuota {
         bigint id PK
         bigint plan_cuotas_id FK
         int numero
         numeric monto
+        numeric monto_pagado
         date fecha_vencimiento
         varchar estado
     }
     cuota_pago {
+        bigint id PK
         bigint cuota_id FK
         bigint pago_id FK
+        numeric monto
+        varchar estado
     }
     secuencia_pago {
         bigint sucursal_id PK
@@ -2070,40 +2081,70 @@ Timestamps: `created_at`, `updated_at`.
 
 #### `plan_cuotas` — Plan de cuotas
 
-*Documento.* Etapa 2. Plan de cuotas de una inscripción o paquete.
+*Documento.* Etapa 2. Plan de cuotas de una inscripción o paquete (08.05/RF-001, RF-002, RN-001). Conserva snapshots de sucursal, paciente y tutor para listados sin N+1.
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
 | `tipo_entidad` | `varchar(30)` |  | `CHECK IN ('inscripcion_sala','paquete_sesiones')` |  |
-| `entidad_id` | `bigint` |  |  |  |
-| `monto_total` | `numeric(12,2)` |  | `CHECK > 0` |  |
+| `entidad_id` | `bigint` |  |  | Id de la inscripción o paquete |
+| `entidad_referencia_snapshot` | `varchar(255)` |  |  | Texto para listado/CSV |
+| `sucursal_id` | `bigint` |  | `FK → sucursal ON DELETE RESTRICT` |  |
+| `sucursal_codigo_snapshot` | `varchar(50)` |  |  |  |
+| `sucursal_nombre_snapshot` | `varchar(150)` |  |  |  |
+| `paciente_id` | `bigint` |  | `FK → paciente ON DELETE RESTRICT` |  |
+| `paciente_codigo_snapshot` | `varchar(30)` | sí |  |  |
+| `paciente_nombre_snapshot` | `varchar(255)` |  |  |  |
+| `tutor_id` | `bigint` |  | `FK → tutor ON DELETE RESTRICT` | Tutor principal al crear |
+| `tutor_nombre_snapshot` | `varchar(255)` |  |  |  |
+| `monto_total` | `numeric(12,2)` |  | `CHECK > 0` | Saldo de la entidad al crear |
+| `monto_pagado` | `numeric(12,2)` |  | `DEFAULT 0`, `CHECK >= 0` | Caché de imputaciones vigentes |
+| `monto_anulado` | `numeric(12,2)` |  | `DEFAULT 0`, `CHECK >= 0` | Parte impaga anulada |
+| `saldo_pendiente` | `numeric(12,2)` |  | `CHECK >= 0` | Caché mantenido por Actions |
 | `estado` | `varchar(20)` |  | `DEFAULT 'activo'`, `CHECK IN ('activo','completado','anulado')` |  |
-| `creado_por` | `bigint` |  | `FK → usuario` |  |
+| `version` | `int` |  | `DEFAULT 1`, `CHECK >= 1` | Control optimista |
+| `creado_por` | `bigint` |  | `FK → users ON DELETE RESTRICT` |  |
+| `anulado_en` | `timestamptz` | sí |  |  |
+| `anulado_por` | `bigint` | sí | `FK → users ON DELETE RESTRICT` |  |
+| `motivo_anulacion` | `text` | sí |  |  |
 
-Timestamps: `created_at`, `updated_at`.
+Timestamps: `created_at`, `updated_at`. Unique parcial `(tipo_entidad, entidad_id) WHERE estado='activo'`; índices `(sucursal_id, estado)`, `(paciente_id, estado)` y `created_at`.
 
 #### `cuota` — Cuotas del plan
 
-*Detalle.* Cada cuota con fecha de vencimiento y estado.
+*Detalle.* Cada cuota con fecha de vencimiento y estado base. `vencida` no se almacena: se deriva por fecha y saldo (08.05/RF-004, RN-008).
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
-| `plan_cuotas_id` | `bigint` |  | `FK → plan_cuotas` |  |
+| `plan_cuotas_id` | `bigint` |  | `FK → plan_cuotas ON DELETE RESTRICT` |  |
 | `numero` | `int` |  | `UNIQUE (plan_cuotas_id, numero)` |  |
 | `monto` | `numeric(12,2)` |  | `CHECK > 0` |  |
+| `monto_pagado` | `numeric(12,2)` |  | `DEFAULT 0`, `CHECK >= 0`, `CHECK <= monto` | Caché de imputaciones vigentes |
 | `fecha_vencimiento` | `date` |  |  |  |
-| `estado` | `varchar(20)` |  | `DEFAULT 'pendiente'`, `CHECK IN ('pendiente','pagada','parcial','vencida','anulada')` |  |
+| `estado` | `varchar(20)` |  | `DEFAULT 'pendiente'`, `CHECK IN ('pendiente','parcial','pagada','anulada')` |  |
+| `motivo_anulacion` | `text` | sí |  |  |
+| `anulada_en` | `timestamptz` | sí |  |  |
+| `anulada_por` | `bigint` | sí | `FK → users ON DELETE RESTRICT` |  |
+
+Timestamps: `created_at`, `updated_at`. Índices `(plan_cuotas_id, estado)` y `(fecha_vencimiento, estado)`.
+
+#### `cuota_pago` — Imputación de pago a cuota
+
+*Detalle.* Un pago puede repartirse entre varias cuotas; cada par tiene su monto (08.05/RF-006, RN-004). La anulación del pago marca la fila como `anulado`; no se borra.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `cuota_id` | `bigint` |  | `FK → cuota ON DELETE RESTRICT` |  |
+| `pago_id` | `bigint` |  | `FK → pago ON DELETE RESTRICT` |  |
+| `monto` | `numeric(12,2)` |  | `CHECK > 0` | Parte del pago aplicada a la cuota |
+| `estado` | `varchar(20)` |  | `DEFAULT 'vigente'`, `CHECK IN ('vigente','anulado')` |  |
+| `anulado_en` | `timestamptz` | sí |  |  |
+| `anulado_por` | `bigint` | sí | `FK → users ON DELETE RESTRICT` |  |
 | `motivo_anulacion` | `text` | sí |  |  |
 
-Timestamps: `created_at`, `updated_at`.
-
-#### `cuota_pago` — Pago aplicado a cuota
-
-*Pivot.*
-
-`PRIMARY KEY (cuota_id, pago_id)`. Sin timestamps.
+Timestamps: `created_at`, `updated_at`. Unique `(cuota_id, pago_id)`; índices `(pago_id, estado)` y `(cuota_id, estado)`.
 
 ---
 

@@ -2,8 +2,8 @@
 
 namespace App\Modules\Pagos\Providers;
 
-use App\Modules\Pagos\Contracts\Anulaciones\AnulacionReportePdfRendererContract;
 use App\Modules\Pagos\Contracts\Anulaciones\AnulacionesReporteContract;
+use App\Modules\Pagos\Contracts\Anulaciones\AnulacionReportePdfRendererContract;
 use App\Modules\Pagos\Contracts\Anulaciones\EloquentAnulacionesReporte;
 use App\Modules\Pagos\Contracts\Anulaciones\StubVentaMaterialAnulacionContract;
 use App\Modules\Pagos\Contracts\Anulaciones\UnavailableAnulacionReportePdfRenderer;
@@ -19,6 +19,8 @@ use App\Modules\Pagos\Contracts\Comprobantes\UnavailableComprobanteRenderer;
 use App\Modules\Pagos\Contracts\EloquentPagosDelDia;
 use App\Modules\Pagos\Contracts\PagosDelDiaContract;
 use App\Modules\Pagos\Contracts\PayableEntityContract;
+use App\Modules\Pagos\Contracts\PlanCuotas\CuotasAlertaContract;
+use App\Modules\Pagos\Contracts\PlanCuotas\EloquentCuotasAlerta;
 use App\Modules\Pagos\Contracts\StubPayableEntityContract;
 use App\Modules\Pagos\Events\Caja\CajaAbierta;
 use App\Modules\Pagos\Events\Caja\CajaActaReimpresa;
@@ -31,9 +33,16 @@ use App\Modules\Pagos\Events\Comprobantes\ComprobanteEmitido;
 use App\Modules\Pagos\Events\Comprobantes\ComprobanteReimpreso;
 use App\Modules\Pagos\Events\PagoAnulado;
 use App\Modules\Pagos\Events\PagoRegistrado;
+use App\Modules\Pagos\Events\PlanCuotas\CuotaAnulada;
+use App\Modules\Pagos\Events\PlanCuotas\CuotaPagoImputado;
+use App\Modules\Pagos\Events\PlanCuotas\CuotaPagoReversado;
+use App\Modules\Pagos\Events\PlanCuotas\PlanCuotasActualizado;
+use App\Modules\Pagos\Events\PlanCuotas\PlanCuotasAnulado;
+use App\Modules\Pagos\Events\PlanCuotas\PlanCuotasCreado;
 use App\Modules\Pagos\Listeners\Caja\RecordCajaAudit;
 use App\Modules\Pagos\Listeners\Comprobantes\EmitirComprobantesDesdePago;
 use App\Modules\Pagos\Listeners\Comprobantes\RecordComprobanteAudit;
+use App\Modules\Pagos\Listeners\PlanCuotas\RecordPlanCuotasAudit;
 use App\Modules\Pagos\Listeners\RecordPagoAnulacionAudit;
 use App\Modules\Pagos\Listeners\RecordPagoAudit;
 use App\Modules\Pagos\Support\Caja\DompdfActaCajaRenderer;
@@ -58,6 +67,7 @@ final class PagosServiceProvider extends ServiceProvider
         $this->app->bind(VentaMaterialAnulacionContract::class, StubVentaMaterialAnulacionContract::class);
         $this->app->bind(AnulacionesReporteContract::class, EloquentAnulacionesReporte::class);
         $this->app->bind(AnulacionReportePdfRendererContract::class, UnavailableAnulacionReportePdfRenderer::class);
+        $this->app->bind(CuotasAlertaContract::class, EloquentCuotasAlerta::class);
 
         $this->app->bind(
             ComprobanteRendererContract::class,
@@ -83,6 +93,17 @@ final class PagosServiceProvider extends ServiceProvider
         Event::listen(PagoAnulado::class, RecordPagoAnulacionAudit::class);
 
         foreach ([
+            PlanCuotasCreado::class,
+            PlanCuotasActualizado::class,
+            PlanCuotasAnulado::class,
+            CuotaAnulada::class,
+            CuotaPagoImputado::class,
+            CuotaPagoReversado::class,
+        ] as $event) {
+            Event::listen($event, RecordPlanCuotasAudit::class);
+        }
+
+        foreach ([
             ComprobanteEmitido::class,
             ComprobanteReimpreso::class,
             ComprobanteAnulacionEmitido::class,
@@ -100,6 +121,11 @@ final class PagosServiceProvider extends ServiceProvider
         ] as $event) {
             Event::listen($event, RecordCajaAudit::class);
         }
+
+        Route::middleware(['api', 'auth:sanctum'])
+            ->prefix('api'.PagosModule::MODULE_URL)
+            ->name('api.pagos.')
+            ->group(__DIR__.'/../routes-plan-cuotas.php');
 
         Route::middleware(['api', 'auth:sanctum'])
             ->prefix('api'.PagosModule::MODULE_URL)
