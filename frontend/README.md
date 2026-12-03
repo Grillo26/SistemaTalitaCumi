@@ -97,7 +97,8 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/pagos/comprobantes` | Comprobantes de pago (08.02) |
 | `/pagos/caja` | Caja diaria y cierre (08.03) |
 | `/pagos/caja/cierres` | Consulta de cierres y actas (08.03) |
-| `/reportes` | Reportes |
+| `/reportes` | Redirige a `/reportes/ingresos` |
+| `/reportes/ingresos` | Reporte de ingresos diarios, semanales y por rango (09.1) |
 | `/catalogo` | Catálogo de servicios: áreas, servicios y tipos |
 | `/catalogo-servicios/servicios` | Redirige a `/catalogo` |
 | `/catalogo-servicios/tarifas` | Tarifas y categorías: vigencias, precios y consulta aplicable |
@@ -112,7 +113,7 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/seguridad/roles-permisos` | Matriz de roles y permisos |
 | `/seguridad/bitacora` | Consulta y reconstrucción de bitácora |
 
-Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
+Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales`, `/reportes/ingresos` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
 
 ### Páginas de referencia
 

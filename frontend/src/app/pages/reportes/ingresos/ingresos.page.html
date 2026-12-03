@@ -1,0 +1,838 @@
+<div class="space-y-5 sm:space-y-6">
+  <app-page-breadcrumb pageTitle="Ingresos diarios y semanales" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">
+        Ingresos diarios y semanales
+      </h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        Pagos por efectivo y QR, conceptos, anulaciones y saldos pendientes del período.
+      </p>
+    </div>
+    @if (abilities().exportar) {
+      <div class="flex flex-wrap gap-2">
+        @if (abilities().pdf) {
+          <button
+            app-button
+            variant="outline"
+            type="button"
+            [disabled]="exporting() !== null"
+            (click)="exportar('pdf')"
+          >
+            {{ exporting() === 'pdf' ? 'Generando PDF…' : 'Exportar PDF' }}
+          </button>
+        }
+        <button
+          app-button
+          variant="outline"
+          type="button"
+          [disabled]="exporting() !== null"
+          (click)="exportar('excel')"
+        >
+          {{ exporting() === 'excel' ? 'Generando Excel…' : 'Exportar Excel (CSV)' }}
+        </button>
+      </div>
+    }
+  </div>
+
+  <div class="flex flex-wrap gap-2" role="tablist" aria-label="Tipo de reporte">
+    @for (tab of tabs; track tab.tipo) {
+      @if (puedeVer(tab.tipo)) {
+        <button
+          app-button
+          type="button"
+          [variant]="activeTab() === tab.tipo ? 'default' : 'outline'"
+          (click)="setTab(tab.tipo)"
+        >
+          {{ tab.label }}
+        </button>
+      }
+    }
+  </div>
+
+  @if (error(); as message) {
+    <app-alert variant="error" title="No se pudo cargar el reporte" [message]="message" />
+  }
+
+  <app-component-card title="Filtros">
+    <div class="grid gap-4 lg:grid-cols-4">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Sucursal</label
+        >
+        <app-select-field
+          [options]="branches()"
+          [value]="filters.sucursal_id"
+          ariaLabel="Filtrar por sucursal"
+          (valueChange)="filters.sucursal_id = $event"
+        />
+      </div>
+
+      @if (activeTab() === 'diario') {
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Fecha</label
+          >
+          <app-inscripcion-date-input
+            ariaLabel="Fecha del reporte diario"
+            [maxDate]="hoy"
+            [(ngModel)]="filters.fecha"
+          />
+        </div>
+      }
+
+      @if (activeTab() === 'semanal') {
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Semana de</label
+          >
+          <div class="flex items-center gap-2">
+            <button
+              app-button
+              variant="outline"
+              size="icon-sm"
+              type="button"
+              aria-label="Semana anterior"
+              (click)="cambiarSemana(-1)"
+            >
+              ‹
+            </button>
+            <div class="min-w-0 flex-1">
+              <app-inscripcion-date-input
+                ariaLabel="Semana del reporte"
+                [maxDate]="hoy"
+                [(ngModel)]="filters.semana"
+              />
+            </div>
+            <button
+              app-button
+              variant="outline"
+              size="icon-sm"
+              type="button"
+              aria-label="Semana siguiente"
+              (click)="cambiarSemana(1)"
+            >
+              ›
+            </button>
+          </div>
+        </div>
+      }
+
+      @if (activeTab() === 'rango') {
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Desde</label
+          >
+          <app-inscripcion-date-input
+            ariaLabel="Fecha desde"
+            [maxDate]="filters.hasta || hoy"
+            [(ngModel)]="filters.desde"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Hasta</label
+          >
+          <app-inscripcion-date-input
+            ariaLabel="Fecha hasta"
+            [minDate]="filters.desde"
+            [maxDate]="hoy"
+            [(ngModel)]="filters.hasta"
+          />
+        </div>
+      }
+
+      <div class="flex items-end gap-2 lg:col-span-4">
+        <button app-button type="button" [disabled]="loading()" (click)="aplicar()">
+          {{ loading() ? 'Consultando…' : 'Aplicar' }}
+        </button>
+        <button app-button variant="outline" type="button" (click)="limpiar()">Limpiar</button>
+      </div>
+    </div>
+
+    @if (rangoMuyAmplio()) {
+      <div class="mt-4">
+        <app-alert
+          variant="warning"
+          title="Rango amplio"
+          message="El rango supera un mes. El reporte puede tardar más; conviene dividirlo en períodos menores."
+        />
+      </div>
+    }
+  </app-component-card>
+
+  @if (data(); as d) {
+    <div
+      class="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500 dark:text-gray-400"
+    >
+      <span
+        >{{ d.periodo.etiqueta }} ·
+        {{ d.consolidado ? 'Consolidado' : d.sucursales[0]?.nombre }}</span
+      >
+      @if (loading()) {
+        <span>Actualizando…</span>
+      }
+    </div>
+
+    @if (sinDatos()) {
+      <app-alert
+        variant="info"
+        title="Sin pagos en el período"
+        message="No se registraron pagos para los filtros seleccionados. Los totales se muestran en cero."
+      />
+    }
+
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+      <app-component-card title="Ingresos netos">
+        <p
+          class="text-2xl font-semibold"
+          [ngClass]="
+            esNegativo(d.resumen.neto)
+              ? 'text-red-600 dark:text-red-400'
+              : 'text-gray-800 dark:text-white/90'
+          "
+        >
+          {{ formatBs(d.resumen.neto) }}
+        </p>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          Bruto {{ formatBs(d.resumen.bruto) }} · Anulado {{ formatBs(d.resumen.anulado) }}
+        </p>
+      </app-component-card>
+
+      <app-component-card title="Efectivo neto">
+        <p class="text-2xl font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(resumenMedio('efectivo')) }}
+        </p>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Cobrado en efectivo</p>
+      </app-component-card>
+
+      <app-component-card title="QR neto">
+        <p class="text-2xl font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(resumenMedio('qr')) }}
+        </p>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Cobrado por QR</p>
+      </app-component-card>
+
+      <app-component-card title="Anulaciones">
+        <p class="text-2xl font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(d.resumen.anulado) }}
+        </p>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ d.resumen.pagos_anulados_cantidad }} anulación(es) en el período
+        </p>
+      </app-component-card>
+
+      <app-component-card title="Saldos pendientes">
+        <p class="text-2xl font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(d.resumen.saldos_pendientes.monto) }}
+        </p>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+          {{ d.resumen.saldos_pendientes.cantidad }} entidad(es) · No se descuenta
+        </p>
+      </app-component-card>
+
+      <app-component-card title="Ventas de materiales">
+        <p class="text-2xl font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(d.resumen.ventas_materiales.monto) }}
+        </p>
+        @if (!d.resumen.ventas_materiales.disponible) {
+          <p class="mt-1 text-xs text-amber-600 dark:text-amber-400">No disponible hasta 10.3</p>
+        } @else {
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            {{ d.resumen.ventas_materiales.cantidad }} venta(s)
+          </p>
+        }
+      </app-component-card>
+    </div>
+
+    <app-component-card title="Ingresos por concepto">
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead
+            app-table-header
+            class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+          >
+            <tr app-table-row>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Concepto
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Pagos
+              </th>
+              @for (medio of d.medios; track medio.codigo) {
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  {{ medio.nombre }}
+                </th>
+              }
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Bruto
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Anulado
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Neto
+              </th>
+              <th
+                app-table-cell
+                class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+              ></th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (concepto of d.por_concepto; track concepto.concepto) {
+              <tr app-table-row>
+                <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span>{{ concepto.label }}</span>
+                    @if (concepto.concepto === 'venta_material' && !concepto.disponible) {
+                      <app-badge color="warning" variant="light" size="sm">No disponible</app-badge>
+                    }
+                  </div>
+                </td>
+                <td
+                  app-table-cell
+                  class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                >
+                  {{ concepto.cantidad }}
+                </td>
+                @for (medio of d.medios; track medio.codigo) {
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(concepto.por_medio[medio.codigo]?.neto ?? '0.00') }}
+                  </td>
+                }
+                <td
+                  app-table-cell
+                  class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                >
+                  {{ formatBs(concepto.bruto) }}
+                </td>
+                <td
+                  app-table-cell
+                  class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                >
+                  {{ formatBs(concepto.anulado) }}
+                </td>
+                <td
+                  app-table-cell
+                  class="px-4 py-3 text-end text-sm font-medium"
+                  [ngClass]="
+                    esNegativo(concepto.neto)
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-gray-800 dark:text-white/90'
+                  "
+                >
+                  {{ formatBs(concepto.neto) }}
+                </td>
+                <td app-table-cell class="px-4 py-3 text-end text-sm">
+                  <button
+                    app-button
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    (click)="abrirDetalle(concepto.concepto)"
+                  >
+                    Ver detalle
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </app-component-card>
+
+    @if (d.por_dia.length > 1) {
+      <app-component-card title="Desglose diario">
+        <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead
+              app-table-header
+              class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+            >
+              <tr app-table-row>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Fecha
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Pagos
+                </th>
+                @for (medio of d.medios; track medio.codigo) {
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    {{ medio.nombre }}
+                  </th>
+                }
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Bruto
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Anulado
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Neto
+                </th>
+              </tr>
+            </thead>
+            <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+              @for (dia of d.por_dia; track dia.fecha) {
+                <tr app-table-row>
+                  <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    {{ formatFecha(dia.fecha) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ dia.cantidad }}
+                  </td>
+                  @for (medio of d.medios; track medio.codigo) {
+                    <td
+                      app-table-cell
+                      class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                    >
+                      {{ formatBs(dia.por_medio[medio.codigo]?.neto ?? '0.00') }}
+                    </td>
+                  }
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(dia.bruto) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(dia.anulado) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm font-medium"
+                    [ngClass]="
+                      esNegativo(dia.neto)
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-gray-800 dark:text-white/90'
+                    "
+                  >
+                    {{ formatBs(dia.neto) }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </app-component-card>
+    }
+
+    <div class="grid gap-4 xl:grid-cols-2">
+      <app-component-card title="Totales por medio de pago">
+        <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead
+              app-table-header
+              class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+            >
+              <tr app-table-row>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Medio
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Pagos
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Bruto
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Anulado
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Neto
+                </th>
+              </tr>
+            </thead>
+            <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+              @for (medio of d.resumen.por_medio; track medio.codigo) {
+                <tr app-table-row>
+                  <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    {{ medio.nombre }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ medio.cantidad }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(medio.bruto) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(medio.anulado) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm font-medium"
+                    [ngClass]="
+                      esNegativo(medio.neto)
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-gray-800 dark:text-white/90'
+                    "
+                  >
+                    {{ formatBs(medio.neto) }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </app-component-card>
+
+      <app-component-card title="Anulaciones del período">
+        @if (d.anulaciones.cantidad === 0) {
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            No se registraron anulaciones en el período.
+          </p>
+        } @else {
+          <p class="mb-3 text-sm text-gray-500 dark:text-gray-400">
+            {{ d.anulaciones.cantidad }} anulación(es) por {{ formatBs(d.anulaciones.monto) }}.
+          </p>
+          <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+            <table app-table class="min-w-full">
+              <thead
+                app-table-header
+                class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+              >
+                <tr app-table-row>
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Motivo
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Cantidad
+                  </th>
+                  <th
+                    app-table-cell
+                    class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Monto
+                  </th>
+                </tr>
+              </thead>
+              <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+                @for (motivo of d.anulaciones.por_motivo; track motivo.motivo_codigo) {
+                  <tr app-table-row>
+                    <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                      {{ motivo.motivo_nombre }}
+                    </td>
+                    <td
+                      app-table-cell
+                      class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                    >
+                      {{ motivo.cantidad }}
+                    </td>
+                    <td
+                      app-table-cell
+                      class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                    >
+                      {{ formatBs(motivo.monto) }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </app-component-card>
+    </div>
+
+    @if (d.consolidado) {
+      <app-component-card title="Consolidado por sucursal">
+        <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead
+              app-table-header
+              class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+            >
+              <tr app-table-row>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Sucursal
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Pagos
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Bruto
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Anulado
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Neto
+                </th>
+              </tr>
+            </thead>
+            <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+              @for (sucursal of d.por_sucursal; track sucursal.sucursal_id) {
+                <tr app-table-row>
+                  <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    {{ sucursal.nombre }} ({{ sucursal.codigo }})
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ sucursal.resumen.cantidad }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(sucursal.resumen.bruto) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(sucursal.resumen.anulado) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm font-medium"
+                    [ngClass]="
+                      esNegativo(sucursal.resumen.neto)
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-gray-800 dark:text-white/90'
+                    "
+                  >
+                    {{ formatBs(sucursal.resumen.neto) }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </app-component-card>
+    }
+
+    <app-component-card title="Saldos pendientes generados en el período">
+      @if (d.saldos_pendientes.cantidad === 0) {
+        <p class="text-sm text-gray-500 dark:text-gray-400">
+          No hay saldos pendientes de inscripciones o paquetes que inicien en el período.
+        </p>
+      } @else {
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            {{ d.saldos_pendientes.cantidad }} entidad(es) por
+            {{ formatBs(d.saldos_pendientes.monto) }}.
+          </p>
+          @for (concepto of d.saldos_pendientes.por_concepto; track concepto.concepto) {
+            <app-badge color="warning" variant="light" size="sm">
+              {{ concepto.label }} · {{ formatBs(concepto.monto) }}
+            </app-badge>
+          }
+        </div>
+        <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead
+              app-table-header
+              class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+            >
+              <tr app-table-row>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Sucursal
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Paciente
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Concepto
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Inicio
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Esperado
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Pagado
+                </th>
+                <th
+                  app-table-cell
+                  class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Saldo
+                </th>
+              </tr>
+            </thead>
+            <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+              @for (
+                item of d.saldos_pendientes.items;
+                track item.tipo_entidad + '-' + item.entidad_id
+              ) {
+                <tr app-table-row>
+                  <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    {{ item.sucursal_nombre }}
+                  </td>
+                  <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    {{ item.paciente_nombre }}
+                  </td>
+                  <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    {{ item.tipo_label }}
+                  </td>
+                  <td app-table-cell class="px-4 py-3 text-sm text-gray-700 dark:text-gray-300">
+                    {{ formatFecha(item.fecha_inicio) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(item.monto_esperado) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    {{ formatBs(item.pagado) }}
+                  </td>
+                  <td
+                    app-table-cell
+                    class="px-4 py-3 text-end text-sm font-medium text-amber-600 dark:text-amber-400"
+                  >
+                    {{ formatBs(item.saldo) }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (d.saldos_pendientes.cantidad > d.saldos_pendientes.items.length) {
+          <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            Se muestran los primeros {{ d.saldos_pendientes.items.length }} casos. El total
+            pendiente es {{ formatBs(d.saldos_pendientes.monto) }}.
+          </p>
+        }
+      }
+    </app-component-card>
+
+    <p class="text-xs text-gray-500 dark:text-gray-400">
+      Reporte generado el {{ d.generado_en }}. Los saldos pendientes son informativos y no se
+      descuentan de los ingresos. No incluye gastos de caja.
+    </p>
+  } @else if (!loading()) {
+    <app-component-card title="Reporte de ingresos">
+      <p class="text-sm text-gray-500 dark:text-gray-400">
+        Seleccioná los filtros y presioná “Aplicar” para consultar el reporte.
+      </p>
+    </app-component-card>
+  } @else {
+    <app-component-card title="Reporte de ingresos">
+      <p class="text-sm text-gray-500 dark:text-gray-400">Cargando reporte…</p>
+    </app-component-card>
+  }
+
+  <app-ingresos-detalle-modal
+    [open]="detalleOpen()"
+    [params]="detalleParams()"
+    [medios]="medios()"
+    [initialConcepto]="detalleConcepto()"
+    (closed)="cerrarDetalle()"
+  />
+</div>

@@ -195,8 +195,15 @@ export class AppSidebarComponent {
     },
     {
       name: 'Reportes',
-      path: '/reportes',
+      path: '',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20.25V13.5M9.33 20.25V8.75M14.67 20.25V11M20 20.25V4.25"/><path d="M2.75 20.25h18.5"/></svg>',
+      children: [
+        {
+          name: 'Ingresos diarios y semanales',
+          path: '/reportes/ingresos',
+          permission: 'reporte.ver',
+        },
+      ],
     },
     {
       name: 'Catálogo',

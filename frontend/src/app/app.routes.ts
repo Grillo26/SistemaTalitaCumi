@@ -4,7 +4,6 @@ import { guestGuard } from './core/guards/guest.guard';
 import { permissionGuard } from './core/guards/permission.guard';
 import { AppLayoutComponent } from './layout/shell/app-layout/app-layout.component';
 import { HomeComponent } from './pages/home/home.component';
-import { ReportesComponent } from './pages/reportes/reportes.component';
 import { InventarioComponent } from './pages/inventario/inventario.component';
 
 export const routes: Routes = [
@@ -194,7 +193,10 @@ export const routes: Routes = [
       },
       {
         path: 'reportes',
-        component: ReportesComponent,
+        canActivate: [permissionGuard],
+        data: { permission: 'reporte.ver' },
+        loadChildren: () =>
+          import('./pages/reportes/reportes.routes').then((m) => m.REPORTES_ROUTES),
         title: 'Reportes | TalitaCumi',
       },
       {

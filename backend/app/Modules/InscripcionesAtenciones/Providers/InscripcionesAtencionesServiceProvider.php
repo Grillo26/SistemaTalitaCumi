@@ -16,8 +16,10 @@ use App\Modules\InscripcionesAtenciones\Contracts\ConsumoPaqueteBatchContract;
 use App\Modules\InscripcionesAtenciones\Contracts\ConsumoPaqueteContract;
 use App\Modules\InscripcionesAtenciones\Contracts\DiagnosticoAtencionContract;
 use App\Modules\InscripcionesAtenciones\Contracts\EloquentDiagnosticoAtencion;
+use App\Modules\InscripcionesAtenciones\Contracts\EloquentEntidadesPendientesReporte;
 use App\Modules\InscripcionesAtenciones\Contracts\EloquentOrigenTurnos;
 use App\Modules\InscripcionesAtenciones\Contracts\EloquentVigenciaEntidad;
+use App\Modules\InscripcionesAtenciones\Contracts\EntidadesPendientesReporteContract;
 use App\Modules\InscripcionesAtenciones\Contracts\EstadoExporterContract;
 use App\Modules\InscripcionesAtenciones\Contracts\InscripcionExporterContract;
 use App\Modules\InscripcionesAtenciones\Contracts\OrigenTurnosContract;
@@ -79,6 +81,7 @@ final class InscripcionesAtencionesServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(PagoInscripcionContract::class, StubPagoInscripcionContract::class);
+        $this->app->bind(EntidadesPendientesReporteContract::class, EloquentEntidadesPendientesReporte::class);
         $this->app->bind(AsistenciaInscripcionContract::class, EloquentAsistenciaInscripcion::class);
         $this->app->bind(TurnosFuturosInscripcionContract::class, EloquentTurnosFuturosInscripcion::class);
         $this->app->bind(ComprobantePdfExporterContract::class, UnavailableComprobantePdfExporter::class);

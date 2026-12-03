@@ -61,10 +61,14 @@ final class PermissionCatalog
         'rol' => 41,
         'matriz' => 42,
         'bitacora' => 43,
+        'reporte' => 50,
     ];
 
     private const ACTION_LABELS = [
         'ver' => 'Ver',
+        'ver_semanal' => 'Ver semanal',
+        'ver_rango' => 'Ver por rango',
+        'ver_consolidado' => 'Ver consolidado',
         'crear' => 'Crear',
         'editar' => 'Editar',
         'editar_contacto' => 'Editar contacto',
@@ -88,6 +92,9 @@ final class PermissionCatalog
 
     private const ACTION_ORDER = [
         'ver' => 10,
+        'ver_semanal' => 11,
+        'ver_rango' => 12,
+        'ver_consolidado' => 13,
         'crear' => 20,
         'editar' => 30,
         'editar_contacto' => 31,

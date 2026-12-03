@@ -77,7 +77,7 @@ app/Modules/Organizacion/
 └── routes-configuracion.php      Configuración (03)
 ```
 
-Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones`, `AgendaTurnos` y `Pagos`.
+Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones`, `AgendaTurnos`, `Pagos` y `Reportes`.
 
 Reglas de dependencia:
 
@@ -4637,7 +4637,7 @@ Recepción no accede por defecto al listado/reporte. La solicitud de anulación 
 ### Contratos, stubs y TODOs exactos
 
 - **10.3 — Venta de materiales** (`docs/10_INVENTARIO_VENTAS /03_venta_materiales_stock.md`): `VentaMaterialAnulacionContract` + `StubVentaMaterialAnulacionContract` (`disponible()=false`, `LogicException`). Cuando 10.3 habilite `pago.venta_material_id`, debe reponer stock dentro de la transacción de 08.04 y agregar el motivo `devolucion_material`. 08.01 mantiene la venta bloqueada por CHECK.
-- **9.1 — Reportes de ingresos** (`docs/09_REPORTES_ALERTAS/1_ingresos_diarios_semanales.md`): `AnulacionesReporteContract` real (`totalAnulado`, `anulacionesPorMedio`, `anulacionesPorMotivo`) para que 9.1 descuente anulaciones. 9.1 no se tocó; el contrato usa fechas locales y `zona_horaria`.
+- **9.1 — Reportes de ingresos** (`docs/09_REPORTES_ALERTAS/1_ingresos_diarios_semanales.md`): implementado en `App\Modules\Reportes` con `IngresosReporteContract` (pagos, anulaciones y detalle) y `EntidadesPendientesReporteContract` (inscripciones y paquetes). La generación y la exportación quedan en bitácora; Recepción solo accede al diario de sus sucursales.
 - **06 — Entidades pagables:** `PayableEntityContract` sigue en stub (`503`). 08.04 usa el `monto_esperado_snapshot` real de los pagos cuando el contrato no está disponible; no inventa montos. El saldo vivo se usará cuando 06 conecte el contrato.
 - **PDF del reporte:** `AnulacionReportePdfRendererContract` + `UnavailableAnulacionReportePdfRenderer` (`LogicException`). `can.pdf=false`; no hay botón. El renderer de 08.02 es para comprobantes, no para reportes.
 - **CRUD de motivos:** solo lectura + seeder. Pendiente de confirmación.
@@ -4913,6 +4913,55 @@ Resultado de la entrega: SQLite `--filter=PlanCuotas` **51 passed, 6 skipped, 36
 
 1. **06 — Entidades pagables:** `PayableEntityContract` sigue en stub (`503`). La creación real y los pagos de plan quedan bloqueados hasta que 06 conecte el contrato; las pruebas usan `FakePayableEntityContract`.
 2. **9.2 — Alertas de próximo pago:** no existe todavía. 08.05 deja el panel local y `CuotasAlertaContract`; la integración queda para 9.2.
-3. **9.1 — Reportes:** no se tocó. La exportación CSV de planes está disponible; los reportes de ingresos no descuentan planes automáticamente.
+3. **9.1 — Reportes:** implementado (diario, semanal, rango, consolidado, detalle y exportación PDF/CSV). Los planes de cuotas no se descuentan automáticamente de los ingresos; se reportan vía 9.2 y 8.5.
 4. **PDF:** diferido; `can.pdf=false` y no hay botón.
 5. **Concurrencia:** el orden de locks es `secuencia_pago → plan`; la anulación de 08.04 ya posee pago y secuencia antes de revertir. Cubierto por pruebas PostgreSQL.
+
+---
+
+## Módulo 09.1 — Ingresos diarios y semanales
+
+Implementado en `app/Modules/Reportes` (submódulo `Ingresos`). No crea tablas: compone contratos de lectura de Pagos e Inscripciones y calcula en backend.
+
+### Endpoints
+
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| GET | `/api/reportes/ingresos` | `reporte.ver` + permiso del tipo | Diario, semanal o por rango; consolidado si se omite `sucursal_id`. |
+| GET | `/api/reportes/ingresos/detalle` | `reporte.ver` | Pagos paginados con filtros por concepto, medio y estado. |
+| GET | `/api/reportes/ingresos/exportar` | `reporte.exportar` | PDF (dompdf) o CSV compatible con Excel. |
+
+Parámetros principales: `tipo=diario|semanal|rango`, `fecha`, `semana`, `desde`, `hasta`, `sucursal_id`. Los reportes semanales cubren lunes a domingo; los rangos no admiten fechas futuras ni más de 366 días.
+
+### Permisos
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `reporte.ver` | sí | sí | sí |
+| `reporte.ver_semanal` | sí | sí | no |
+| `reporte.ver_rango` | sí | sí | no |
+| `reporte.ver_consolidado` | sí | sí | no |
+| `reporte.exportar` | sí | sí | sí |
+
+La generación registra `reportes/reporte_ingresos/CONSULTAR` y la exportación `auditoria/exportacion/EXPORTAR` (crítico). Si la bitácora falla, responde `503 AUDIT_UNAVAILABLE`.
+
+### Reglas de cálculo
+
+- Bruto: pagos con `fecha_pago` en el período.
+- Anulado: anulaciones con `anulado_en` local en el período; se resta del bruto.
+- Neto: bruto − anulado.
+- Saldos pendientes: inscripciones y paquetes con `fecha_inicio` en el período; `monto_esperado − pagos vigentes hasta el fin del período`. No se descuentan del ingreso.
+- Ventas de materiales: concepto preparado; hasta 10.3 devuelve cero y `disponible=false`.
+
+### Configuración
+
+`config/reportes.php`: `export_max_rows`, `max_rango_dias`, `ventas_materiales_habilitadas`, papel PDF y etiquetas/orden de conceptos. Variables `REPORTES_*` en `.env.example`.
+
+### Pruebas
+
+`tests/Feature/Modules/Reportes`: diario, semanal, rango, consolidado, detalle, exportación, permisos y bitácora. También contratos en `tests/Feature/Modules/Pagos/IngresoReporteContratoTest.php` y `tests/Feature/Modules/InscripcionesAtenciones/EntidadesPendientesReporteTest.php`.
+
+```bash
+docker compose exec backend php artisan test --filter=Reportes
+docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml --filter=Reportes
+```
