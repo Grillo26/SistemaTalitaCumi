@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { permissionGuard } from '../../core/guards/permission.guard';
 import { AlertasPageComponent } from './alertas/alertas.page';
+import { AnaliticaPageComponent } from './analitica/analitica.page';
 import { IngresosPageComponent } from './ingresos/ingresos.page';
 import { VencimientosPageComponent } from './vencimientos/vencimientos.page';
 
@@ -30,5 +31,17 @@ export const REPORTES_ROUTES: Routes = [
     canActivate: [permissionGuard],
     data: { permission: 'reporte.vencimientos_ver' },
     title: 'Inscripciones vencidas y por vencer | TalitaCumi',
+  },
+  {
+    path: 'servicios-profecionales',
+    redirectTo: 'servicios-profesionales',
+    pathMatch: 'full',
+  },
+  {
+    path: 'servicios-profesionales',
+    component: AnaliticaPageComponent,
+    canActivate: [permissionGuard],
+    data: { permission: 'reporte.analitica_ver' },
+    title: 'Reportes por servicio, profesional y sucursal | TalitaCumi',
   },
 ];

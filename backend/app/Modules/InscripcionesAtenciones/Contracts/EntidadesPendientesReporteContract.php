@@ -19,6 +19,8 @@ interface EntidadesPendientesReporteContract
      *     sucursal_id:int,
      *     paciente_id:int,
      *     paciente_nombre:string,
+     *     servicio_id:int,
+     *     servicio_nombre:string,
      *     fecha_inicio:string,
      *     monto_esperado:string,
      *     estado:string

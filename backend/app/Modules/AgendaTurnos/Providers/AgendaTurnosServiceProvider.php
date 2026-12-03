@@ -2,7 +2,9 @@
 
 namespace App\Modules\AgendaTurnos\Providers;
 
+use App\Modules\AgendaTurnos\Contracts\ActividadTurnosReporteContract;
 use App\Modules\AgendaTurnos\Contracts\AgendaExporterContract;
+use App\Modules\AgendaTurnos\Contracts\EloquentActividadTurnosReporte;
 use App\Modules\AgendaTurnos\Contracts\UnavailableAgendaExporter;
 use App\Modules\AgendaTurnos\Events\FeriadoActualizado;
 use App\Modules\AgendaTurnos\Events\FeriadoCreado;
@@ -29,6 +31,7 @@ final class AgendaTurnosServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(AgendaExporterContract::class, UnavailableAgendaExporter::class);
+        $this->app->bind(ActividadTurnosReporteContract::class, EloquentActividadTurnosReporte::class);
         $this->app->singleton(AccionesTurnoRegistry::class);
     }
 

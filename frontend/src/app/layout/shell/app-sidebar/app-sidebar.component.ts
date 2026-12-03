@@ -213,6 +213,11 @@ export class AppSidebarComponent {
           path: '/reportes/vencimientos',
           permission: 'reporte.vencimientos_ver',
         },
+        {
+          name: 'Servicios, profesionales y sucursales',
+          path: '/reportes/servicios-profesionales',
+          permission: 'reporte.analitica_ver',
+        },
       ],
     },
     {

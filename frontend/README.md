@@ -101,6 +101,7 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/reportes/ingresos` | Reporte de ingresos diarios, semanales y por rango (09.1) |
 | `/reportes/alertas` | Panel unificado de alertas de próximo pago, atención, reversión y configuración (09.2) |
 | `/reportes/vencimientos` | Reporte de inscripciones y paquetes vencidos o por vencer (09.3) |
+| `/reportes/servicios-profesionales` | Reporte analítico por servicio, profesional y sucursal (09.4). El alias `/reportes/servicios-profecionales` redirige aquí. |
 | `/catalogo` | Catálogo de servicios: áreas, servicios y tipos |
 | `/catalogo-servicios/servicios` | Redirige a `/catalogo` |
 | `/catalogo-servicios/tarifas` | Tarifas y categorías: vigencias, precios y consulta aplicable |
@@ -115,7 +116,7 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/seguridad/roles-permisos` | Matriz de roles y permisos |
 | `/seguridad/bitacora` | Consulta y reconstrucción de bitácora |
 
-Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales`, `/reportes/ingresos`, `/reportes/alertas`, `/reportes/vencimientos` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
+Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales`, `/reportes/ingresos`, `/reportes/alertas`, `/reportes/vencimientos`, `/reportes/servicios-profesionales` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
 
 ### Páginas de referencia
 
@@ -2172,3 +2173,43 @@ Acciones reutilizadas: `POST /api/agenda-turnos/cambios-turnos/turnos/{id}/repro
 **Permisos de UI:** `reporte.vencimientos_ver` para ruta/listado/opciones; `reporte.vencimientos_exportar` para los botones de exportación. El backend revalida y además exige `inscripcion.ver`/`paquete.ver` para incluir cada tipo en el reporte.
 
 **Estado:** reporte, filtros, resumen, exportaciones y navegación a ficha implementados contra la API real. `npm run build` pasa sin errores. La ventana de vencimiento se configura en Vigencias y renovaciones.
+
+---
+
+### 47. Reportes por servicio, profesional y sucursal (09.4)
+
+**Rutas:** `/reportes/servicios-profesionales`, con carga diferida y `permissionGuard` `reporte.analitica_ver`. El alias `/reportes/servicios-profecionales` redirige al slug correcto. La ruta padre `/reportes` acepta también `reporte.analitica_ver`.
+
+**Entrada de sidebar:** `Reportes → Servicios, profesionales y sucursales` (visible con `reporte.analitica_ver`).
+
+**Archivos:**
+
+- `src/app/pages/reportes/analitica/analitica.page.ts` / `.html`
+- `src/app/pages/reportes/analitica/analitica.models.ts`
+- `src/app/pages/reportes/analitica/analitica.service.ts`
+- `src/app/pages/reportes/analitica/components/analitica-bar-chart.component.ts`
+- Integración en `src/app/app.routes.ts`, `src/app/pages/reportes/reportes.routes.ts` y `src/app/layout/shell/app-sidebar/app-sidebar.component.ts`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/reportes/analitica` | Reporte por servicio/profesional/sucursal y comparación |
+| GET | `/api/reportes/analitica/opciones` | Filtros, métricas y rango máximo |
+| GET | `/api/reportes/analitica/exportar` | PDF o CSV compatible con Excel |
+
+**Funcionalidad:**
+
+- Tabs por servicio, profesional y sucursal.
+- Filtros por sucursal, servicio, profesional, período y comparación con período anterior.
+- Resumen de ingresos netos, anulaciones, inscripciones, sesiones atendidas y porcentaje de asistencia.
+- Tabla con ingresos brutos, anulaciones, netos, inscripciones, turnos programados/atendidos/faltados/cancelados y porcentaje.
+- Columnas de período anterior y variación absoluta/porcentual cuando se compara.
+- Gráfico de barras dinámico con ApexCharts para ingresos netos o sesiones atendidas.
+- Acción **Ver desglose** en cada fila: servicio/profesional se desglosa por sucursal; sucursal se desglosa por servicio.
+- Exportación PDF/Excel respetando filtros.
+- Nota sobre atribución de ingresos por profesional y ausencia de datos clínicos.
+
+**Permisos de UI:** `reporte.analitica_ver` para ruta, opciones y consulta; `reporte.analitica_exportar` para exportar. Recepción no accede. El backend revalida permisos y sucursales.
+
+**Estado:** reporte, tabs, filtros, comparación, gráfico, desglose y exportaciones implementados contra la API real. `npm run build` pasa sin errores.

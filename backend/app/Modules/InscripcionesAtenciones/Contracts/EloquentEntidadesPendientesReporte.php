@@ -23,6 +23,7 @@ final class EloquentEntidadesPendientesReporte implements EntidadesPendientesRep
 
         $inscripciones = InscripcionSala::query()
             ->leftJoin('paciente', 'paciente.id', '=', 'inscripcion_sala.paciente_id')
+            ->leftJoin('servicio', 'servicio.id', '=', 'inscripcion_sala.servicio_id')
             ->whereIn('inscripcion_sala.sucursal_id', $sucursalIds)
             ->whereDate('inscripcion_sala.fecha_inicio', '>=', $desde)
             ->whereDate('inscripcion_sala.fecha_inicio', '<=', $hasta)
@@ -30,6 +31,8 @@ final class EloquentEntidadesPendientesReporte implements EntidadesPendientesRep
                 'inscripcion_sala.id',
                 'inscripcion_sala.sucursal_id',
                 'inscripcion_sala.paciente_id',
+                'inscripcion_sala.servicio_id',
+                'servicio.nombre as servicio_nombre',
                 'inscripcion_sala.fecha_inicio',
                 'inscripcion_sala.monto_esperado',
                 'inscripcion_sala.estado',
@@ -43,6 +46,8 @@ final class EloquentEntidadesPendientesReporte implements EntidadesPendientesRep
                     'entidad_id' => (int) $inscripcion->id,
                     'sucursal_id' => (int) $inscripcion->sucursal_id,
                     'paciente_id' => (int) $inscripcion->paciente_id,
+                    'servicio_id' => (int) $inscripcion->servicio_id,
+                    'servicio_nombre' => (string) $inscripcion->getAttribute('servicio_nombre'),
                     'paciente_nombre' => $this->nombrePaciente(
                         $inscripcion->getAttribute('nombre'),
                         $inscripcion->getAttribute('apellido_paterno'),
@@ -58,6 +63,7 @@ final class EloquentEntidadesPendientesReporte implements EntidadesPendientesRep
 
         $paquetes = PaqueteSesiones::query()
             ->leftJoin('paciente', 'paciente.id', '=', 'paquete_sesiones.paciente_id')
+            ->leftJoin('servicio', 'servicio.id', '=', 'paquete_sesiones.servicio_id')
             ->whereIn('paquete_sesiones.sucursal_id', $sucursalIds)
             ->whereDate('paquete_sesiones.fecha_inicio', '>=', $desde)
             ->whereDate('paquete_sesiones.fecha_inicio', '<=', $hasta)
@@ -65,6 +71,8 @@ final class EloquentEntidadesPendientesReporte implements EntidadesPendientesRep
                 'paquete_sesiones.id',
                 'paquete_sesiones.sucursal_id',
                 'paquete_sesiones.paciente_id',
+                'paquete_sesiones.servicio_id',
+                'servicio.nombre as servicio_nombre',
                 'paquete_sesiones.fecha_inicio',
                 'paquete_sesiones.monto_esperado',
                 'paquete_sesiones.estado',
@@ -78,6 +86,8 @@ final class EloquentEntidadesPendientesReporte implements EntidadesPendientesRep
                     'entidad_id' => (int) $paquete->id,
                     'sucursal_id' => (int) $paquete->sucursal_id,
                     'paciente_id' => (int) $paquete->paciente_id,
+                    'servicio_id' => (int) $paquete->servicio_id,
+                    'servicio_nombre' => (string) $paquete->getAttribute('servicio_nombre'),
                     'paciente_nombre' => $this->nombrePaciente(
                         $paquete->getAttribute('nombre'),
                         $paquete->getAttribute('apellido_paterno'),

@@ -39,6 +39,13 @@ return [
     ],
 
     /*
+    | 09.4 — Reporte analítico por servicio, profesional y sucursal.
+    */
+    'analitica' => [
+        'export_max_rows' => (int) env('REPORTES_ANALITICA_EXPORT_MAX_ROWS', 10000),
+    ],
+
+    /*
     | Conceptos del reporte. El orden define las filas de la tabla y del PDF.
     */
     'conceptos' => [

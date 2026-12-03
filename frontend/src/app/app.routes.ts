@@ -194,7 +194,14 @@ export const routes: Routes = [
       {
         path: 'reportes',
         canActivate: [permissionGuard],
-        data: { permissions: ['reporte.ver', 'reporte.alertas_ver', 'reporte.vencimientos_ver'] },
+        data: {
+          permissions: [
+            'reporte.ver',
+            'reporte.alertas_ver',
+            'reporte.vencimientos_ver',
+            'reporte.analitica_ver',
+          ],
+        },
         loadChildren: () =>
           import('./pages/reportes/reportes.routes').then((m) => m.REPORTES_ROUTES),
         title: 'Reportes | TalitaCumi',

@@ -5111,3 +5111,62 @@ Filtros: `sucursal_id`, `tipo_entidad`, `estado` (`todos|vencidos|por_vencer`), 
 docker compose exec backend php artisan test --filter=VencimientosReporteTest
 docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml --filter=VencimientosReporteTest
 ```
+
+---
+
+## Módulo 09.4 — Reportes por servicio, profesional y sucursal
+
+Implementado en `app/Modules/Reportes` (submódulo `Analitica`). Es un reporte de solo lectura que combina ingresos, inscripciones y actividad de turnos. No incluye datos clínicos.
+
+### Métricas y reglas
+
+- Ingresos brutos por `fecha_pago` y anulaciones por `anulado_en` local; neto = bruto − anulado, igual que 9.1.
+- Ingresos por servicio: pagos de inscripciones, paquetes, entrevistas y diagnósticos según su servicio. Ventas sin servicio se agrupan como “Sin servicio”.
+- Ingresos por profesional: solo pagos de paquetes con profesional asignado; el resto se agrupa como “Sin profesional” y nunca se reparte un pago entre varios profesionales.
+- Inscripciones: entidades con `fecha_inicio` en el período, excluyendo retiradas.
+- Actividad: turnos por `turno.fecha`; se informan programados, atendidos, faltados, cancelados, pendientes, reprogramados y porcentaje de asistencia.
+- Comparación de períodos: valor actual, anterior, variación absoluta y porcentual. Base anterior cero muestra porcentaje vacío.
+- Filtros por sucursal, servicio, profesional, período y agrupación.
+- El detalle por fila se resuelve con la agrupación complementaria: servicio/profesional → desglose por sucursal; sucursal → desglose por servicio.
+
+### Endpoints
+
+Prefijo `/api/reportes/analitica`.
+
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| GET | `/api/reportes/analitica` | `reporte.analitica_ver` | Reporte por servicio, profesional o sucursal, con comparación opcional. |
+| GET | `/api/reportes/analitica/opciones` | `reporte.analitica_ver` | Sucursales, servicios, profesionales, agrupaciones, métricas y rango máximo. |
+| GET | `/api/reportes/analitica/exportar` | `reporte.analitica_exportar` | PDF (dompdf) o CSV compatible con Excel. |
+
+Parámetros: `agrupacion=servicio|profesional|sucursal`, `sucursal_id`, `servicio_id`, `profesional_id`, `periodo_desde`, `periodo_hasta`, `comparar`, `comparar_desde`, `comparar_hasta`.
+
+### Contratos de lectura
+
+- `AnaliticaIngresosContract` / `EloquentAnaliticaIngresos`: agrega pagos y anulaciones por dimensión, con joins a inscripciones, paquetes, entrevistas y diagnósticos.
+- `ActividadTurnosReporteContract` / `EloquentActividadTurnosReporte`: agrega turnos por servicio, profesional o sucursal.
+- `EntidadesPendientesReporteContract` incorpora `servicio_id` y `servicio_nombre` para el conteo de inscripciones.
+
+### Permisos y auditoría
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `reporte.analitica_ver` | sí | sí | no |
+| `reporte.analitica_exportar` | sí | sí | no |
+
+- Consulta: `reportes/reporte_analitica/CONSULTAR`.
+- Exportación: `auditoria/exportacion/EXPORTAR` (crítico).
+- Ambas operaciones usan `AuditRecorderContract` fail-closed.
+
+### Configuración
+
+`reportes.analitica.export_max_rows` (`REPORTES_ANALITICA_EXPORT_MAX_ROWS`, defecto 10000). El rango máximo reutiliza `reportes.max_rango_dias`.
+
+### Pruebas
+
+`tests/Feature/Modules/Reportes/AnaliticaReporteTest.php`: ingresos por servicio y profesional, inscripciones, turnos, filtros, comparación, alcance, permisos, opciones, exportaciones y bitácora. Se ejecuta con SQLite y PostgreSQL.
+
+```bash
+docker compose exec backend php artisan test --filter=AnaliticaReporteTest
+docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml --filter=AnaliticaReporteTest
+```

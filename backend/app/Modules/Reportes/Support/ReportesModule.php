@@ -26,6 +26,10 @@ final class ReportesModule
 
     public const MARCA_VENCIMIENTOS = 'reportes.vencimientos';
 
+    public const ENTITY_ANALITICA = 'reporte_analitica';
+
+    public const MARCA_ANALITICA = 'reportes.analitica';
+
     public const CONFIG_ZONA_HORARIA = 'zona_horaria';
 
     public const CONFIG_MONEDA = 'moneda';

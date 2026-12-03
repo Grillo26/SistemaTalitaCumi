@@ -4,11 +4,14 @@ namespace App\Modules\Reportes\Providers;
 
 use App\Modules\Reportes\Contracts\Alertas\AlertaReporteRendererContract;
 use App\Modules\Reportes\Contracts\Alertas\UnavailableAlertaReporteRenderer;
+use App\Modules\Reportes\Contracts\Analitica\AnaliticaReporteRendererContract;
+use App\Modules\Reportes\Contracts\Analitica\UnavailableAnaliticaReporteRenderer;
 use App\Modules\Reportes\Contracts\Ingresos\IngresoReporteRendererContract;
 use App\Modules\Reportes\Contracts\Ingresos\UnavailableIngresoReporteRenderer;
 use App\Modules\Reportes\Contracts\Vencimientos\UnavailableVencimientoReporteRenderer;
 use App\Modules\Reportes\Contracts\Vencimientos\VencimientoReporteRendererContract;
 use App\Modules\Reportes\Support\Alertas\DompdfAlertaReporteRenderer;
+use App\Modules\Reportes\Support\Analitica\DompdfAnaliticaReporteRenderer;
 use App\Modules\Reportes\Support\Ingresos\DompdfIngresoReporteRenderer;
 use App\Modules\Reportes\Support\ReportesModule;
 use App\Modules\Reportes\Support\Vencimientos\DompdfVencimientoReporteRenderer;
@@ -46,6 +49,13 @@ final class ReportesServiceProvider extends ServiceProvider
                 ? DompdfVencimientoReporteRenderer::class
                 : UnavailableVencimientoReporteRenderer::class,
         );
+
+        $this->app->bind(
+            AnaliticaReporteRendererContract::class,
+            class_exists(Dompdf::class)
+                ? DompdfAnaliticaReporteRenderer::class
+                : UnavailableAnaliticaReporteRenderer::class,
+        );
     }
 
     public function boot(): void
@@ -64,5 +74,10 @@ final class ReportesServiceProvider extends ServiceProvider
             ->prefix('api'.ReportesModule::MODULE_URL)
             ->name('api.reportes.')
             ->group(__DIR__.'/../routes-vencimientos.php');
+
+        Route::middleware(['api', 'auth:sanctum'])
+            ->prefix('api'.ReportesModule::MODULE_URL)
+            ->name('api.reportes.')
+            ->group(__DIR__.'/../routes-analitica.php');
     }
 }
