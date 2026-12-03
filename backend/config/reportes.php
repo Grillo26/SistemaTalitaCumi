@@ -24,6 +24,14 @@ return [
     ],
 
     /*
+    | 09.2 — Alertas de próximo pago.
+    | El máximo de filas se controla antes de generar el archivo.
+    */
+    'alertas' => [
+        'export_max_rows' => (int) env('REPORTES_ALERTAS_EXPORT_MAX_ROWS', 10000),
+    ],
+
+    /*
     | Conceptos del reporte. El orden define las filas de la tabla y del PDF.
     */
     'conceptos' => [

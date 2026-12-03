@@ -26,5 +26,7 @@ final readonly class CuotaAlertaItem
         public string $fechaVencimiento,
         public int $diasParaVencer,
         public string $estado,
+        public ?string $tipoEntidad = null,
+        public ?int $entidadId = null,
     ) {}
 }

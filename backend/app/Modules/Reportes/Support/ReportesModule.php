@@ -18,6 +18,10 @@ final class ReportesModule
 
     public const MARCA_INGRESOS = 'reportes.ingresos';
 
+    public const ENTITY_ALERTAS = 'alerta_proximo_pago';
+
+    public const MARCA_ALERTAS = 'reportes.alertas';
+
     public const CONFIG_ZONA_HORARIA = 'zona_horaria';
 
     public const CONFIG_MONEDA = 'moneda';

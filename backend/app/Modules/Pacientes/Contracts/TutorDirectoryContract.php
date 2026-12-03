@@ -20,6 +20,14 @@ interface TutorDirectoryContract
     public function resumen(int $tutorId): TutorResumen;
 
     /**
+     * Resúmenes en lote para paneles que muestran muchos tutores.
+     *
+     * @param  list<int>  $tutorIds
+     * @return array<int, TutorResumen> clave = tutor_id
+     */
+    public function resumenes(array $tutorIds): array;
+
+    /**
      * @return list<TutorResumen>
      */
     public function tutoresDePaciente(int $pacienteId): array;

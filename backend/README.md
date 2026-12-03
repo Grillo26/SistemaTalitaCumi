@@ -4837,7 +4837,7 @@ El pago del plan usa `pago.registrar` y `plan_cuotas.ver`; Recepción puede cons
 
 `GetAlertasCuotasQuery` devuelve cuotas `pendiente|parcial` con saldo y vencimiento dentro de la ventana o ya vencidas, solo de planes activos y sucursales accesibles. El teléfono se incluye solo con `tutor.ver_contacto`. El frontend arma el enlace `https://wa.me/...` con mensaje prellenado; **no envía automáticamente**.
 
-`CuotasAlertaContract` queda disponible para que 9.2 integre el panel. 9.2 no se implementó en esta entrega. 9.1 no consume todavía los totales de planes; la exportación CSV es la salida de esta etapa.
+`CuotasAlertaContract` y `planesActivos()` son consumidos por 9.2 para el panel unificado. 9.1 no consume todavía los totales de planes; la exportación CSV es la salida de esta etapa.
 
 ### Migraciones y seeders
 
@@ -4881,7 +4881,7 @@ Resultado de la entrega: SQLite `--filter=PlanCuotas` **51 passed, 6 skipped, 36
 | 08.05/RF-006 Imputación de pagos | Implementado | `RegistrarPagoPlanCuotasAction` + `cuota_pago` |
 | 08.05/RF-007 Saldo del plan | Implementado | `saldo_pendiente` + resumen del listado |
 | 08.05/RF-008 Consulta del plan | Implementado | `GetPlanCuotasQuery` + detalle frontend |
-| 08.05/RF-009 Alertas de vencimiento | Parcial | Panel local + `CuotasAlertaContract`; 9.2 no implementado |
+| 08.05/RF-009 Alertas de vencimiento | Implementado | Panel local + panel unificado 9.2 con `CuotasAlertaContract` |
 | 08.05/RF-010 Anulación de cuota | Implementado | `AnularCuotaAction`; solo sin pagos |
 | 08.05/RF-011 Recalcular al anular | Implementado | `monto_anulado`, `saldo_pendiente` y tests |
 | 08.05/RF-012 Bloqueo con pagos | Implementado | `PLAN_CUOTAS_CON_PAGOS`; versión optimista |
@@ -4897,7 +4897,7 @@ Resultado de la entrega: SQLite `--filter=PlanCuotas` **51 passed, 6 skipped, 36
 | 08.05/RN-006 Bloqueo de modificación | Implementado | Solo plan activo sin pagos; anular y recrear |
 | 08.05/RN-007 Anulación con motivo | Implementado | Motivo obligatorio + permiso |
 | 08.05/RN-008 Recalculo al anular | Implementado | Saldo de plan y entidad derivada |
-| 08.05/RN-009 Alertas integradas | Parcial | Contrato y panel local; consumo por 9.2 pendiente |
+| 08.05/RN-009 Alertas integradas | Implementado | Contrato, panel local y consumo por 9.2 |
 | 08.05/RN-010 Acceso por sucursal | Implementado | Alcance en listado, detalle, acciones y alertas |
 | 08.05/RN-011 Trazabilidad completa | Implementado | Bitácora de crear/editar/imputar/anular/reversar |
 | CA-001 a CA-010 | Cubiertos | Tests de flujo, caja, alertas, WhatsApp y alcance |
@@ -4912,7 +4912,7 @@ Resultado de la entrega: SQLite `--filter=PlanCuotas` **51 passed, 6 skipped, 36
 ### Riesgos y pendientes
 
 1. **06 — Entidades pagables:** `PayableEntityContract` sigue en stub (`503`). La creación real y los pagos de plan quedan bloqueados hasta que 06 conecte el contrato; las pruebas usan `FakePayableEntityContract`.
-2. **9.2 — Alertas de próximo pago:** no existe todavía. 08.05 deja el panel local y `CuotasAlertaContract`; la integración queda para 9.2.
+2. **9.2 — Alertas de próximo pago:** implementado en `Reportes/Alertas`. Consume `CuotasAlertaContract` y `planesActivos()`; 8.5 conserva su panel local para gestión de cuotas.
 3. **9.1 — Reportes:** implementado (diario, semanal, rango, consolidado, detalle y exportación PDF/CSV). Los planes de cuotas no se descuentan automáticamente de los ingresos; se reportan vía 9.2 y 8.5.
 4. **PDF:** diferido; `can.pdf=false` y no hay botón.
 5. **Concurrencia:** el orden de locks es `secuencia_pago → plan`; la anulación de 08.04 ya posee pago y secuencia antes de revertir. Cubierto por pruebas PostgreSQL.
@@ -4965,3 +4965,82 @@ La generación registra `reportes/reporte_ingresos/CONSULTAR` y la exportación 
 docker compose exec backend php artisan test --filter=Reportes
 docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml --filter=Reportes
 ```
+
+---
+
+## Módulo 09.2 — Alertas de próximo pago
+
+Implementado en `app/Modules/Reportes` (submódulo `Alertas`). Convive con los paneles existentes de 6.4 Vigencias y 8.5 Planes de cuotas: no los reemplaza.
+
+### Modelo de datos
+
+- `alerta_proximo_pago_atencion`: única tabla nueva. Guarda la huella `clave`, el tipo (`entidad|cuota`), la referencia, sucursal, paciente, tutor, fecha de referencia, estado/saldo snapshot y la atención. La reversión conserva la fila con `revertida_en`, `revertida_por` y `motivo_reversion`.
+- Las alertas activas no se persisten: se calculan en vivo desde inscripciones, paquetes, cuotas y pagos vigentes.
+- `clave = sha256(tipo | referencia_tipo | referencia_id | sucursal | fecha_referencia | estado)`; el saldo en centavos solo entra cuando la alerta es exclusivamente de saldo. Si cambia el vencimiento, el estado o el saldo puro, la atención deja de ocultar la nueva condición.
+- En PostgreSQL hay checks de tipo/estado/coherencia, saldo no negativo, reversión coherente y trigger que impide `DELETE`. El modelo también bloquea `delete()`.
+
+### Contratos de lectura
+
+- `EntidadesAlertaPagoContract` / `EloquentEntidadesAlertaPago`: inscripciones y paquetes no retirados, de pacientes no retirados, con sucursal, servicio, sala/profesional, tutor, fechas, monto, estado y `renovada`.
+- `CuotasAlertaContract::alertas()` devuelve cuotas por vencer/vencidas con `tipoEntidad` y `entidadId`; `planesActivos()` permite suprimir el saldo global de una entidad que ya muestra sus cuotas.
+- `TutorDirectoryContract::resumenes()` resuelve teléfonos en lote, sin N+1.
+- `IngresosReporteContract::pagadoPorEntidad()` calcula el saldo real de inscripciones y paquetes.
+
+### Reglas del panel
+
+- Ventana: `dias_alerta_vencimiento` (1–30, defecto 7), la misma de 8.5.
+- `vencida` si la fecha de referencia es anterior a hoy; `por_vencer` dentro de la ventana; `saldo_pendiente` si no hay vencimiento próximo pero queda saldo.
+- Una entidad con plan activo no genera alerta global de saldo: se muestran sus cuotas como filas independientes. La entidad puede seguir apareciendo por vencimiento de vigencia, pero su saldo global no se suma al resumen para no duplicar la deuda.
+- Entidades renovadas o en pausa no generan alerta de vencimiento; si corresponde, pueden aparecer por saldo.
+- Pacientes/entidades retirados se excluyen.
+- Teléfono completo y `wa.me` solo con `tutor.ver_contacto`; sin permiso se devuelve la máscara y no hay enlace. No hay envío automático.
+- Atendidas ocultas por defecto; `incluir_atendidas=1` las muestra y permite revertirlas.
+
+### Endpoints
+
+Prefijo `/api/reportes/alertas`.
+
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| GET | `/api/reportes/alertas` | `reporte.alertas_ver` | Panel paginado, resumen, filtros y `can`. |
+| GET | `/api/reportes/alertas/exportar` | `reporte.alertas_exportar` | PDF (dompdf) o CSV compatible con Excel. |
+| POST | `/api/reportes/alertas/atender` | `reporte.alertas_atender` | Marca una alerta como atendida; idempotente mientras siga vigente. |
+| POST | `/api/reportes/alertas/{id}/revertir` | `reporte.alertas_revertir` | Revierte con motivo y bitácora crítica. |
+| GET | `/api/reportes/alertas/configuracion` | `reporte.alertas_configurar` | Ventana y plantilla con versión. |
+| PATCH | `/api/reportes/alertas/configuracion` | `reporte.alertas_configurar` | Actualiza una o ambas claves en transacción. |
+
+Filtros: `sucursal_id`, `tipo` (`todas|vencimiento|saldo_pendiente|cuota|entidad`), `estado` (`todas|por_vencer|vencida|saldo_pendiente`), `incluir_atendidas`, `fecha_desde`, `fecha_hasta`, `search`, `page`, `per_page` (máx. 50).
+
+### Permisos y auditoría
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `reporte.alertas_ver` | sí | sí | sí |
+| `reporte.alertas_atender` | sí | sí | sí |
+| `reporte.alertas_revertir` | sí | sí | no |
+| `reporte.alertas_exportar` | sí | sí | no |
+| `reporte.alertas_configurar` | sí | sí | no |
+
+- Consulta del panel: `reportes/alerta_proximo_pago/CONSULTAR`.
+- Exportación: `auditoria/exportacion/EXPORTAR` (crítico).
+- Atención: `reportes/alerta_proximo_pago/ATENDER` (no crítica).
+- Reversión: `reportes/alerta_proximo_pago/REVERTIR` (crítica).
+- La bitácora de atención/reversión es síncrona y fail-closed: si falla, responde `503 AUDIT_UNAVAILABLE` y se revierte la transacción.
+
+### Configuración
+
+`config/reportes.php → alertas.export_max_rows` (`REPORTES_ALERTAS_EXPORT_MAX_ROWS`, defecto 10000). `whatsapp.prefijo_pais` se reutiliza con fallback `591`.
+
+### Pruebas
+
+`tests/Feature/Modules/Reportes/AlertasProximoPagoTest.php`: vencimientos, saldos, cuotas, plan activo sin duplicar saldo, atención/idempotencia, reversión, permisos, enmascarado de teléfono, configuración, alcance por sucursal, exclusiones, exportaciones, límite y trigger PostgreSQL. Se ejecuta con SQLite y PostgreSQL.
+
+```bash
+docker compose exec backend php artisan test --filter=Reportes
+docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml --filter=Reportes
+```
+
+### Pendientes
+
+- `PatientPaymentAlertContract` de 04.04 sigue fuera de esta entrega; el panel no depende de ese stub.
+- El envío de WhatsApp sigue siendo manual; no hay job ni integración con proveedores.

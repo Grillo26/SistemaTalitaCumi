@@ -99,6 +99,7 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/pagos/caja/cierres` | Consulta de cierres y actas (08.03) |
 | `/reportes` | Redirige a `/reportes/ingresos` |
 | `/reportes/ingresos` | Reporte de ingresos diarios, semanales y por rango (09.1) |
+| `/reportes/alertas` | Panel unificado de alertas de próximo pago, atención, reversión y configuración (09.2) |
 | `/catalogo` | Catálogo de servicios: áreas, servicios y tipos |
 | `/catalogo-servicios/servicios` | Redirige a `/catalogo` |
 | `/catalogo-servicios/tarifas` | Tarifas y categorías: vigencias, precios y consulta aplicable |
@@ -113,7 +114,7 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/seguridad/roles-permisos` | Matriz de roles y permisos |
 | `/seguridad/bitacora` | Consulta y reconstrucción de bitácora |
 
-Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales`, `/reportes/ingresos` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
+Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales`, `/reportes/ingresos`, `/reportes/alertas` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
 
 ### Páginas de referencia
 
@@ -2085,4 +2086,49 @@ Acciones reutilizadas: `POST /api/agenda-turnos/cambios-turnos/turnos/{id}/repro
 
 **Permisos de UI:** `plan_cuotas.ver` para la ruta y el panel; `plan_cuotas.crear`, `plan_cuotas.editar`, `plan_cuotas.anular`, `cuota.anular`, `plan_cuotas.exportar` según `can`; `pago.registrar` + `plan_cuotas.ver` para pagar. Recepción consulta y paga, no crea/edita/anula/exporta.
 
-**Estado:** listado, detalle, alta/edición, pago, anulación, alertas, WhatsApp y CSV implementados contra la API real. `npm run build` pasa sin errores. Pendientes: PDF (diferido, sin botón), integración de 06 para que existan entidades reales y consumo del panel por 9.2.
+**Estado:** listado, detalle, alta/edición, pago, anulación, alertas, WhatsApp y CSV implementados contra la API real. `npm run build` pasa sin errores. Pendientes: PDF (diferido, sin botón) e integración de 06 para que existan entidades reales. El panel unificado de 9.2 consume `CuotasAlertaContract`.
+
+---
+
+### 45. Alertas de próximo pago (09.2)
+
+**Rutas:** `/reportes/alertas`, con carga diferida y `permissionGuard` `reporte.alertas_ver`. La ruta padre `/reportes` acepta `reporte.ver` o `reporte.alertas_ver`.
+
+**Entrada de sidebar:** `Reportes → Alertas de próximo pago` (visible con `reporte.alertas_ver`).
+
+**Archivos:**
+
+- `src/app/pages/reportes/alertas/alertas.page.ts` / `.html`
+- `src/app/pages/reportes/alertas/alertas.models.ts`
+- `src/app/pages/reportes/alertas/alertas.service.ts`
+- `src/app/pages/home/components/alertas-widget/alertas-widget.component.ts`
+- Integración en `src/app/app.routes.ts`, `src/app/pages/reportes/reportes.routes.ts`, `src/app/layout/shell/app-sidebar/app-sidebar.component.ts` y `src/app/pages/home/home.component.ts`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/reportes/alertas` | Panel paginado, resumen, filtros y `can` |
+| GET | `/api/reportes/alertas/exportar` | PDF o CSV compatible con Excel |
+| POST | `/api/reportes/alertas/atender` | Marcar alerta como atendida |
+| POST | `/api/reportes/alertas/{id}/revertir` | Revertir atención con motivo |
+| GET | `/api/reportes/alertas/configuracion` | Ventana y plantilla con versión |
+| PATCH | `/api/reportes/alertas/configuracion` | Actualizar ventana y/o plantilla |
+
+**Funcionalidad:**
+
+- Panel con filtros por sucursal, tipo, estado, rango de fechas, búsqueda y “Ver atendidas”.
+- Tarjetas de resumen: alertas activas, vencidas, por vencer, saldo pendiente, cuotas y atendidas.
+- Tabla con paciente, tutor, teléfono visible o enmascarado, tipo, concepto, referencia, vencimiento, días, montos y estado.
+- Acciones: WhatsApp (`wa.me` generado por el backend, sin envío automático), “Ver origen” a Vigencias o Planes de cuotas, “Atender” con observación opcional y “Revertir” con motivo obligatorio para Administración/Superadmin.
+- Modal de atención y modal de reversión con validación y recarga del panel.
+- Pestaña Configuración: días de anticipación (1–30), plantilla de WhatsApp con placeholders `{tutor}`, `{paciente}`, `{concepto}`, `{fecha}`, `{monto}`, `{saldo}`, `{estado}` y control de versión; un 409 pide recargar.
+- Exportación PDF/Excel respetando filtros; sin datos mock.
+- Widget en Inicio con contadores, top 3 de alertas y enlace al panel. No redirige automáticamente.
+- La entidad con plan activo muestra sus cuotas y no duplica el saldo global; puede seguir apareciendo por vencimiento de vigencia.
+
+**Componentes reutilizados:** `app-page-breadcrumb`, `app-component-card`, `app-button`, `app-badge`, `app-alert`, `app-modal`, `app-pagination`, `TABLE_IMPORTS`, `input[app-input]`, `textarea[app-textarea]`, `app-select-field`, Flatpickr (`app-inscripcion-date-input`) y `ToastService`. Sin NgModules; `@if/@for`; español.
+
+**Permisos de UI:** `reporte.alertas_ver` para ruta, sidebar y widget; `reporte.alertas_atender`, `reporte.alertas_revertir`, `reporte.alertas_exportar` y `reporte.alertas_configurar` según `can`; `tutor.ver_contacto` condiciona el teléfono completo y el botón WhatsApp. El backend revalida cada permiso.
+
+**Estado:** panel, filtros, atención, reversión, configuración, exportaciones y widget de Inicio implementados contra la API real. `npm run build` pasa sin errores. Pendientes: `PatientPaymentAlertContract` de la ficha resumen (fuera de esta entrega) y envío automático de mensajes (no previsto).

@@ -22,4 +22,15 @@ interface CuotasAlertaContract
         int $dias,
         ?string $estado = null,
     ): array;
+
+    /**
+     * Entidades que tienen un plan de cuotas activo.
+     *
+     * 9.2 lo usa para no duplicar el saldo global de una entidad cuando sus
+     * cuotas ya están representadas en el panel.
+     *
+     * @param  list<array{tipo:string, id:int}>  $entidades
+     * @return array<string, bool> clave "tipo:id" => true
+     */
+    public function planesActivos(array $entidades): array;
 }

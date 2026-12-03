@@ -105,5 +105,7 @@ class DatabaseSeeder extends Seeder
         $this->call(PlanCuotasAccionAuditadaSeeder::class);
         $this->call(ReportesPermissionSeeder::class);
         $this->call(ReportesAccionAuditadaSeeder::class);
+        $this->call(ReportesAlertasPermissionSeeder::class);
+        $this->call(ReportesAlertasAccionAuditadaSeeder::class);
     }
 }

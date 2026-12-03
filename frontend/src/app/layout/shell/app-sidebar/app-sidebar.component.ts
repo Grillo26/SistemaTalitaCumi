@@ -203,6 +203,11 @@ export class AppSidebarComponent {
           path: '/reportes/ingresos',
           permission: 'reporte.ver',
         },
+        {
+          name: 'Alertas de próximo pago',
+          path: '/reportes/alertas',
+          permission: 'reporte.alertas_ver',
+        },
       ],
     },
     {

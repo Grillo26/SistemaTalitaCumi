@@ -4,6 +4,7 @@ namespace App\Modules\Pagos\Contracts\PlanCuotas;
 
 use App\Modules\Pagos\Enums\EstadoCuota;
 use App\Modules\Pagos\Models\Cuota;
+use App\Modules\Pagos\Models\PlanCuota;
 use App\Modules\Pagos\Rules\PlanCuotas\CuotaEstadoRule;
 use Carbon\CarbonImmutable;
 
@@ -73,9 +74,57 @@ final class EloquentCuotasAlerta implements CuotasAlertaContract
                     fechaVencimiento: $fecha,
                     diasParaVencer: CuotaEstadoRule::diasParaVencer($fecha, $hoy),
                     estado: $derivado,
+                    tipoEntidad: (string) $plan->tipo_entidad,
+                    entidadId: (int) $plan->entidad_id,
                 );
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  list<array{tipo:string, id:int}>  $entidades
+     * @return array<string, bool>
+     */
+    public function planesActivos(array $entidades): array
+    {
+        $tipos = [];
+        $ids = [];
+        $buscadas = [];
+
+        foreach ($entidades as $entidad) {
+            $tipo = (string) ($entidad['tipo'] ?? '');
+            $id = (int) ($entidad['id'] ?? 0);
+
+            if ($id <= 0 || ! in_array($tipo, ['inscripcion_sala', 'paquete_sesiones'], true)) {
+                continue;
+            }
+
+            $tipos[$tipo] = true;
+            $ids[$id] = true;
+            $buscadas[$tipo.':'.$id] = true;
+        }
+
+        if ($buscadas === []) {
+            return [];
+        }
+
+        $planes = PlanCuota::query()
+            ->where('estado', 'activo')
+            ->whereIn('tipo_entidad', array_keys($tipos))
+            ->whereIn('entidad_id', array_keys($ids))
+            ->get(['tipo_entidad', 'entidad_id']);
+
+        $resultado = [];
+
+        foreach ($planes as $plan) {
+            $clave = (string) $plan->tipo_entidad.':'.(int) $plan->entidad_id;
+
+            if (isset($buscadas[$clave])) {
+                $resultado[$clave] = true;
+            }
+        }
+
+        return $resultado;
     }
 }

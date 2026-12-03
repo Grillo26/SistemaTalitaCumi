@@ -623,6 +623,23 @@ erDiagram
         numeric monto
         varchar estado
     }
+    alerta_proximo_pago_atencion {
+        bigint id PK
+        char clave
+        varchar tipo_alerta
+        varchar referencia_tipo
+        bigint referencia_id
+        bigint sucursal_id FK
+        bigint paciente_id FK
+        bigint tutor_id FK
+        date fecha_referencia
+        varchar estado_snapshot
+        numeric saldo_snapshot
+        timestamptz atendida_en
+        bigint usuario_id FK
+        timestamptz revertida_en
+        bigint revertida_por FK
+    }
     secuencia_pago {
         bigint sucursal_id PK
         int ultimo_numero
@@ -647,6 +664,9 @@ erDiagram
     plan_cuotas ||--o{ cuota : "contiene"
     cuota ||--o{ cuota_pago : "pagada con"
     pago ||--o{ cuota_pago : "aplica a"
+    sucursal ||--o{ alerta_proximo_pago_atencion : "alerta"
+    paciente ||--o{ alerta_proximo_pago_atencion : "alerta"
+    tutor ||--o{ alerta_proximo_pago_atencion : "contacta"
 ```
 
 ### Inventario y ventas (preliminar)
@@ -2146,6 +2166,32 @@ Timestamps: `created_at`, `updated_at`. Índices `(plan_cuotas_id, estado)` y `(
 
 Timestamps: `created_at`, `updated_at`. Unique `(cuota_id, pago_id)`; índices `(pago_id, estado)` y `(cuota_id, estado)`.
 
+#### `alerta_proximo_pago_atencion` — Atenciones de alertas 9.2
+
+*Documento.* Guarda solo el marcado como atendida y su reversión (09.2/RF-008, RF-014, RN-009). Las alertas activas se calculan en vivo desde inscripciones, paquetes, cuotas y pagos.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `clave` | `char(64)` |  | `UNIQUE` | SHA-256 de tipo, referencia, sucursal, fecha y estado; saldo solo en alertas de saldo puro |
+| `tipo_alerta` | `varchar(20)` |  | `CHECK IN ('entidad','cuota')` |  |
+| `referencia_tipo` | `varchar(30)` |  | `CHECK IN ('inscripcion_sala','paquete_sesiones','cuota')` |  |
+| `referencia_id` | `bigint` |  |  | Id de la entidad o cuota |
+| `sucursal_id` | `bigint` |  | `FK → sucursal ON DELETE RESTRICT` |  |
+| `paciente_id` | `bigint` |  | `FK → paciente ON DELETE RESTRICT` |  |
+| `tutor_id` | `bigint` |  | `FK → tutor ON DELETE RESTRICT` |  |
+| `fecha_referencia` | `date` |  |  | Vencimiento de vigencia o cuota |
+| `estado_snapshot` | `varchar(20)` |  | `CHECK IN ('por_vencer','vencida','saldo_pendiente')` |  |
+| `saldo_snapshot` | `numeric(12,2)` | sí | `CHECK >= 0` |  |
+| `atendida_en` | `timestamptz` |  |  |  |
+| `usuario_id` | `bigint` |  | `FK → users ON DELETE RESTRICT` |  |
+| `observacion` | `text` | sí |  |  |
+| `revertida_en` | `timestamptz` | sí |  |  |
+| `revertida_por` | `bigint` | sí | `FK → users ON DELETE RESTRICT` |  |
+| `motivo_reversion` | `text` | sí |  | Obligatorio al revertir |
+
+Timestamps: `created_at`, `updated_at`. Índices `(sucursal_id, atendida_en)`, `(paciente_id, atendida_en)` y `(referencia_tipo, referencia_id)`. En PostgreSQL, trigger `BEFORE DELETE` que impide borrar; la reversión conserva la fila.
+
 ---
 
 ### Inventario y ventas (preliminar — refinar cuando se documente el módulo 10)
@@ -2336,6 +2382,7 @@ Timestamps: `created_at`, `updated_at`.
 | Un solo resultado por diagnóstico | BD | `UNIQUE (atencion_diagnostico_id)` |
 | Los pagos no se borran ni se editan | BD | `REVOKE UPDATE, DELETE` al rol de la app; solo anulación con motivo |
 | La bitácora no se borra ni se edita | BD | Trigger `BEFORE UPDATE OR DELETE` que lanza error |
+| Las atenciones de alertas no se eliminan | BD + modelo | Trigger `BEFORE DELETE` y bloqueo de `delete()`; se revierten con motivo |
 | El número correlativo de pago no se repite por sucursal | BD | `UNIQUE (sucursal_id, numero_correlativo)` + `fn_siguiente_numero_pago` con `ON CONFLICT` |
 | Fechas de inicio y fin coherentes | BD | `CHECK (fecha_fin >= fecha_inicio)` en inscripciones, paquetes, diagnósticos y actividades |
 | Turno con hora de fin posterior a la de inicio | BD | `CHECK (hora_fin > hora_inicio)` |

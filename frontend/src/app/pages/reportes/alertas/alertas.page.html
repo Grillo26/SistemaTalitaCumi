@@ -1,0 +1,528 @@
+<div class="space-y-5 sm:space-y-6">
+  <app-page-breadcrumb pageTitle="Alertas de próximo pago" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">
+        Alertas de próximo pago
+      </h1>
+      <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
+        Inscripciones, paquetes y cuotas por vencer o con saldo pendiente. Contactá al tutor por
+        WhatsApp o marcá la alerta como atendida.
+      </p>
+    </div>
+    @if (tab() === 'panel' && abilities().exportar) {
+      <div class="flex flex-wrap gap-2">
+        @if (abilities().pdf) {
+          <button
+            app-button
+            variant="outline"
+            type="button"
+            [disabled]="exporting() !== null"
+            (click)="exportar('pdf')"
+          >
+            {{ exporting() === 'pdf' ? 'Generando PDF…' : 'Exportar PDF' }}
+          </button>
+        }
+        <button
+          app-button
+          variant="outline"
+          type="button"
+          [disabled]="exporting() !== null"
+          (click)="exportar('excel')"
+        >
+          {{ exporting() === 'excel' ? 'Generando Excel…' : 'Exportar Excel (CSV)' }}
+        </button>
+      </div>
+    }
+  </div>
+
+  @if (abilities().configurar) {
+    <div class="flex flex-wrap gap-2" role="tablist" aria-label="Secciones de alertas">
+      <button
+        app-button
+        type="button"
+        [variant]="tab() === 'panel' ? 'primary' : 'outline'"
+        (click)="cambiarTab('panel')"
+      >
+        Panel
+      </button>
+      <button
+        app-button
+        type="button"
+        [variant]="tab() === 'configuracion' ? 'primary' : 'outline'"
+        (click)="cambiarTab('configuracion')"
+      >
+        Configuración
+      </button>
+    </div>
+  }
+
+  @if (tab() === 'panel') {
+    <app-component-card title="Filtros">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Sucursal</label
+          >
+          <app-select-field
+            [options]="branches()"
+            [value]="filters.sucursal_id"
+            ariaLabel="Filtrar por sucursal"
+            (valueChange)="filters.sucursal_id = $event"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Tipo de alerta</label
+          >
+          <app-select-field
+            [options]="tipoOptions"
+            [value]="filters.tipo"
+            ariaLabel="Filtrar por tipo de alerta"
+            (valueChange)="filters.tipo = $event"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Estado</label
+          >
+          <app-select-field
+            [options]="estadoOptions"
+            [value]="filters.estado"
+            ariaLabel="Filtrar por estado"
+            (valueChange)="filters.estado = $event"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Buscar</label
+          >
+          <input
+            app-input
+            type="search"
+            placeholder="Paciente, tutor o código"
+            [(ngModel)]="filters.search"
+            (keyup.enter)="aplicarFiltros()"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Desde</label
+          >
+          <app-inscripcion-date-input
+            ariaLabel="Fecha desde"
+            [(ngModel)]="filters.fecha_desde"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Hasta</label
+          >
+          <app-inscripcion-date-input
+            ariaLabel="Fecha hasta"
+            [(ngModel)]="filters.fecha_hasta"
+          />
+        </div>
+        <div class="flex items-end">
+          <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <input
+              type="checkbox"
+              class="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+              [(ngModel)]="filters.incluir_atendidas"
+            />
+            Ver atendidas
+          </label>
+        </div>
+        <div class="flex items-end gap-2">
+          <button app-button type="button" (click)="aplicarFiltros()">Aplicar</button>
+          <button app-button variant="outline" type="button" (click)="limpiarFiltros()">
+            Limpiar
+          </button>
+        </div>
+      </div>
+
+      @if (rangoInvalido()) {
+        <p class="mt-3 text-sm text-error-500">La fecha “hasta” no puede ser anterior a “desde”.</p>
+      }
+
+      <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+        Ventana configurada: {{ ventanaDias() }} días. Las cuotas se calculan por su vencimiento y
+        las entidades con plan activo muestran sus cuotas en lugar del saldo global.
+      </p>
+    </app-component-card>
+
+    @if (error(); as message) {
+      <app-alert variant="error" title="No se pudieron cargar las alertas" [message]="message" />
+    }
+
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+          Alertas activas
+        </p>
+        <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">
+          {{ resumen().total }}
+        </p>
+      </div>
+      <div class="rounded-2xl border border-red-100 bg-red-50/60 p-4 dark:border-red-500/20 dark:bg-red-500/10">
+        <p class="text-xs font-medium uppercase tracking-wide text-red-600 dark:text-red-400">
+          Vencidas
+        </p>
+        <p class="mt-1 text-2xl font-semibold text-red-700 dark:text-red-300">
+          {{ resumen().vencidas }}
+        </p>
+      </div>
+      <div class="rounded-2xl border border-amber-100 bg-amber-50/60 p-4 dark:border-amber-500/20 dark:bg-amber-500/10">
+        <p class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">
+          Por vencer
+        </p>
+        <p class="mt-1 text-2xl font-semibold text-amber-800 dark:text-amber-300">
+          {{ resumen().por_vencer }}
+        </p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+          Saldo pendiente
+        </p>
+        <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">
+          {{ formatBs(resumen().saldo_total) }}
+        </p>
+        <p class="text-xs text-gray-500 dark:text-gray-400">
+          {{ resumen().saldo_pendiente }} alertas · {{ resumen().cuotas }} cuotas
+        </p>
+      </div>
+    </div>
+
+    <app-component-card title="Alertas">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500 dark:text-gray-400">
+        <span>{{ total() }} alertas · página {{ page() }} de {{ lastPage() }}</span>
+        @if (resumen().atendidas > 0) {
+          <span>{{ resumen().atendidas }} atendidas en el filtro actual</span>
+        }
+      </div>
+
+      @if (loading()) {
+        <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Cargando alertas…</p>
+      } @else if (rows().length === 0) {
+        <div class="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center dark:border-gray-700">
+          <p class="text-sm font-medium text-gray-700 dark:text-gray-300">Sin alertas activas</p>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            No hay vencimientos, cuotas ni saldos pendientes para los filtros seleccionados.
+          </p>
+        </div>
+      } @else {
+        <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead
+              app-table-header
+              class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+            >
+              <tr app-table-row>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Alerta
+                </th>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Paciente / tutor
+                </th>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Referencia
+                </th>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Vence
+                </th>
+                <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Montos
+                </th>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Estado
+                </th>
+                <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Acciones
+                </th>
+              </tr>
+            </thead>
+            <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+              @for (row of rows(); track row.clave) {
+                <tr app-table-row>
+                  <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                    <span class="font-medium text-gray-800 dark:text-white/90">{{ row.concepto }}</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ row.tipo_alerta_label }}</span>
+                    @if (row.atendida) {
+                      <app-badge color="gray" variant="light" size="sm">Atendida</app-badge>
+                    }
+                  </td>
+                  <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                    <span class="font-medium text-gray-800 dark:text-white/90">
+                      {{ row.paciente.nombre_completo }}
+                    </span>
+                    @if (row.paciente.codigo) {
+                      <span class="block text-xs text-gray-500 dark:text-gray-400">{{ row.paciente.codigo }}</span>
+                    }
+                    <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">{{ row.tutor.nombre_completo }}</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ telefono(row) }}</span>
+                  </td>
+                  <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                    <span>{{ row.referencia || '—' }}</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ row.sucursal.nombre }}</span>
+                  </td>
+                  <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                    {{ formatFecha(row.fecha_referencia) }}
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ diasTexto(row.dias) }}</span>
+                  </td>
+                  <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                    @if (row.tipo_alerta === 'entidad' && row.tiene_plan) {
+                      <span class="block font-medium text-gray-800 dark:text-white/90">Gestionado por cuotas</span>
+                      <span class="block text-xs text-gray-500 dark:text-gray-400">
+                        Monto {{ formatBs(row.monto) }} · pagado {{ formatBs(row.pagado) }}
+                      </span>
+                    } @else {
+                      <span class="block font-medium text-gray-800 dark:text-white/90">{{ formatBs(row.saldo) }}</span>
+                      <span class="block text-xs text-gray-500 dark:text-gray-400">
+                        Monto {{ formatBs(row.monto) }} · pagado {{ formatBs(row.pagado) }}
+                      </span>
+                    }
+                  </td>
+                  <td app-table-cell class="px-4 py-4 text-sm">
+                    <app-badge [color]="estadoColor(row.estado)" variant="light" size="sm">
+                      {{ row.estado_label }}
+                    </app-badge>
+                    <div class="mt-1 flex flex-wrap gap-1">
+                      @for (motivo of row.motivos; track motivo) {
+                        <span class="text-[11px] text-gray-500 dark:text-gray-400">{{ motivoLabel(motivo) }}</span>
+                      }
+                    </div>
+                  </td>
+                  <td app-table-cell class="px-4 py-4 text-end text-sm">
+                    <div class="flex flex-wrap justify-end gap-2">
+                      @if (row.whatsapp_url) {
+                        <a
+                          app-button
+                          variant="outline"
+                          size="xs"
+                          [href]="row.whatsapp_url"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          WhatsApp
+                        </a>
+                      }
+                      <a
+                        app-button
+                        variant="ghost"
+                        size="xs"
+                        [routerLink]="enlaceOrigen(row)"
+                      >
+                        Ver origen
+                      </a>
+                      @if (row.can.atender) {
+                        <button app-button size="xs" type="button" (click)="abrirAtender(row)">
+                          Atender
+                        </button>
+                      }
+                      @if (row.can.revertir) {
+                        <button
+                          app-button
+                          variant="destructive"
+                          size="xs"
+                          type="button"
+                          (click)="abrirRevertir(row)"
+                        >
+                          Revertir
+                        </button>
+                      }
+                    </div>
+                    @if (row.atencion; as atencion) {
+                      <span class="mt-1 block text-[11px] text-gray-500 dark:text-gray-400">
+                        @if (row.atendida) {
+                          Atendida {{ formatFechaHora(atencion.atendida_en) }}
+                        } @else if (atencion.revertida_en) {
+                          Reversión registrada
+                        }
+                      </span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        @if (lastPage() > 1) {
+          <app-pagination
+            [currentPage]="page()"
+            [totalPages]="lastPage()"
+            variant="text-icon"
+            (pageChange)="cambiarPagina($event)"
+          />
+        }
+      }
+    </app-component-card>
+  } @else {
+    <app-component-card title="Configuración de alertas">
+      @if (configLoading()) {
+        <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Cargando configuración…</p>
+      } @else if (configError(); as message) {
+        <app-alert variant="error" title="No se pudo cargar la configuración" [message]="message" />
+      } @else if (config(); as cfg) {
+        <div class="space-y-5">
+          <app-alert
+            variant="info"
+            title="Sin envío automático"
+            message="El sistema solo genera el enlace wa.me. El personal decide cuándo enviar el mensaje y luego marca la alerta como atendida."
+          />
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Días de anticipación
+              </label>
+              <input
+                app-input
+                type="number"
+                min="1"
+                max="30"
+                [(ngModel)]="configDias"
+              />
+              <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Entre {{ cfg.ventana.minimo }} y {{ cfg.ventana.maximo }} días. Versión actual:
+                {{ cfg.dias_alerta_vencimiento.version }}.
+              </p>
+            </div>
+            <div class="flex items-end">
+              <app-alert
+                variant="warning"
+                title="Cambio de ventana"
+                message="Al ampliar la ventana aparecerán más entidades y cuotas en el panel. Las atenciones ya registradas no se borran."
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Plantilla de WhatsApp
+            </label>
+            <textarea
+              app-textarea
+              rows="5"
+              [(ngModel)]="configMensaje"
+              aria-label="Plantilla de WhatsApp"
+            ></textarea>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Máximo 1000 caracteres. Versión actual: {{ cfg.mensaje_whatsapp.version }}.
+            </p>
+            <div class="mt-2 flex flex-wrap gap-2">
+              @for (placeholder of cfg.placeholders; track placeholder) {
+                <button
+                  app-button
+                  variant="outline"
+                  size="xs"
+                  type="button"
+                  (click)="agregarPlaceholder(placeholder)"
+                >
+                  {{ placeholder }}
+                </button>
+              }
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button
+              app-button
+              type="button"
+              [disabled]="guardandoConfig()"
+              (click)="guardarConfiguracion()"
+            >
+              {{ guardandoConfig() ? 'Guardando…' : 'Guardar configuración' }}
+            </button>
+          </div>
+        </div>
+      }
+    </app-component-card>
+  }
+</div>
+
+<app-modal
+  [open]="atenderOpen()"
+  title="Marcar alerta como atendida"
+  subtitle="Se ocultará del panel hasta el próximo vencimiento o cambio de condición."
+  [showFooter]="true"
+  (closed)="cerrarAtender()"
+>
+  <div modal-body class="space-y-4">
+    @if (atenderRow(); as row) {
+      <div class="rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-800">
+        <p class="font-medium text-gray-800 dark:text-white/90">{{ row.paciente.nombre_completo }}</p>
+        <p class="mt-1 text-gray-500 dark:text-gray-400">
+          {{ row.concepto }} · {{ row.referencia }} · vence {{ formatFecha(row.fecha_referencia) }}
+        </p>
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+          Observación (opcional)
+        </label>
+        <textarea
+          app-textarea
+          rows="3"
+          maxlength="500"
+          [(ngModel)]="observacion"
+          placeholder="Ej.: se avisó por WhatsApp"
+        ></textarea>
+      </div>
+    }
+  </div>
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="atendiendo()" (click)="cerrarAtender()">
+      Cancelar
+    </button>
+    <button app-button type="button" [disabled]="atendiendo()" (click)="confirmarAtender()">
+      {{ atendiendo() ? 'Guardando…' : 'Marcar atendida' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-modal
+  [open]="revertirOpen()"
+  title="Revertir atención"
+  subtitle="La alerta volverá a aparecer en el panel. La operación queda en bitácora crítica."
+  [showFooter]="true"
+  (closed)="cerrarRevertir()"
+>
+  <div modal-body class="space-y-4">
+    @if (revertirRow(); as row) {
+      <div class="rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-800">
+        <p class="font-medium text-gray-800 dark:text-white/90">{{ row.paciente.nombre_completo }}</p>
+        <p class="mt-1 text-gray-500 dark:text-gray-400">
+          {{ row.concepto }} · {{ row.referencia }}
+        </p>
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">
+          Motivo de la reversión
+        </label>
+        <textarea
+          app-textarea
+          rows="3"
+          maxlength="500"
+          [(ngModel)]="motivoReversion"
+          placeholder="Ej.: la familia no había sido contactada"
+        ></textarea>
+        <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Mínimo 5 caracteres.</p>
+      </div>
+    }
+  </div>
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="revirtiendo()" (click)="cerrarRevertir()">
+      Cancelar
+    </button>
+    <button
+      app-button
+      variant="destructive"
+      type="button"
+      [disabled]="revirtiendo() || motivoReversion().trim().length < 5"
+      (click)="confirmarRevertir()"
+    >
+      {{ revirtiendo() ? 'Revirtiendo…' : 'Revertir atención' }}
+    </button>
+  </div>
+</app-modal>

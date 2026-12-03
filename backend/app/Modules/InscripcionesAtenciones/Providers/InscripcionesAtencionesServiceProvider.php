@@ -16,9 +16,11 @@ use App\Modules\InscripcionesAtenciones\Contracts\ConsumoPaqueteBatchContract;
 use App\Modules\InscripcionesAtenciones\Contracts\ConsumoPaqueteContract;
 use App\Modules\InscripcionesAtenciones\Contracts\DiagnosticoAtencionContract;
 use App\Modules\InscripcionesAtenciones\Contracts\EloquentDiagnosticoAtencion;
+use App\Modules\InscripcionesAtenciones\Contracts\EloquentEntidadesAlertaPago;
 use App\Modules\InscripcionesAtenciones\Contracts\EloquentEntidadesPendientesReporte;
 use App\Modules\InscripcionesAtenciones\Contracts\EloquentOrigenTurnos;
 use App\Modules\InscripcionesAtenciones\Contracts\EloquentVigenciaEntidad;
+use App\Modules\InscripcionesAtenciones\Contracts\EntidadesAlertaPagoContract;
 use App\Modules\InscripcionesAtenciones\Contracts\EntidadesPendientesReporteContract;
 use App\Modules\InscripcionesAtenciones\Contracts\EstadoExporterContract;
 use App\Modules\InscripcionesAtenciones\Contracts\InscripcionExporterContract;
@@ -82,6 +84,7 @@ final class InscripcionesAtencionesServiceProvider extends ServiceProvider
     {
         $this->app->bind(PagoInscripcionContract::class, StubPagoInscripcionContract::class);
         $this->app->bind(EntidadesPendientesReporteContract::class, EloquentEntidadesPendientesReporte::class);
+        $this->app->bind(EntidadesAlertaPagoContract::class, EloquentEntidadesAlertaPago::class);
         $this->app->bind(AsistenciaInscripcionContract::class, EloquentAsistenciaInscripcion::class);
         $this->app->bind(TurnosFuturosInscripcionContract::class, EloquentTurnosFuturosInscripcion::class);
         $this->app->bind(ComprobantePdfExporterContract::class, UnavailableComprobantePdfExporter::class);

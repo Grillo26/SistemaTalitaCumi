@@ -1,12 +1,15 @@
 import { Component } from '@angular/core';
 import { PageBreadcrumbComponent } from '../../shared/components/common/page-breadcrumb/page-breadcrumb.component';
+import { AlertasWidgetComponent } from './components/alertas-widget/alertas-widget.component';
 
 @Component({
   selector: 'app-home',
-  imports: [PageBreadcrumbComponent],
+  imports: [PageBreadcrumbComponent, AlertasWidgetComponent],
   template: `
-    <div>
+    <div class="space-y-6">
       <app-page-breadcrumb pageTitle="Inicio" />
+
+      <app-alertas-widget />
 
       <div
         class="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white px-6 py-12 text-center dark:border-gray-800 dark:bg-white/[0.03]"
