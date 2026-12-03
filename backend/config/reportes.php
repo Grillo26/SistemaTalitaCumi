@@ -32,6 +32,13 @@ return [
     ],
 
     /*
+    | 09.3 — Inscripciones vencidas y por vencer.
+    */
+    'vencimientos' => [
+        'export_max_rows' => (int) env('REPORTES_VENCIMIENTOS_EXPORT_MAX_ROWS', 10000),
+    ],
+
+    /*
     | Conceptos del reporte. El orden define las filas de la tabla y del PDF.
     */
     'conceptos' => [

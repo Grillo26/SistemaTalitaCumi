@@ -208,6 +208,11 @@ export class AppSidebarComponent {
           path: '/reportes/alertas',
           permission: 'reporte.alertas_ver',
         },
+        {
+          name: 'Inscripciones vencidas y por vencer',
+          path: '/reportes/vencimientos',
+          permission: 'reporte.vencimientos_ver',
+        },
       ],
     },
     {

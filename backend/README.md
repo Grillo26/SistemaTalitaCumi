@@ -5044,3 +5044,70 @@ docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml -
 
 - `PatientPaymentAlertContract` de 04.04 sigue fuera de esta entrega; el panel no depende de ese stub.
 - El envío de WhatsApp sigue siendo manual; no hay job ni integración con proveedores.
+
+---
+
+## Módulo 09.3 — Inscripciones vencidas y por vencer
+
+Implementado en `app/Modules/Reportes` (submódulo `Vencimientos`). Es un reporte de solo lectura que convive con el panel de 6.4 Vigencias; no reemplaza su pestaña operativa.
+
+### Alcance y reglas
+
+- Incluye inscripciones a salas grupales y paquetes de sesiones individuales.
+- `vencida`: `fecha_fin < hoy`.
+- `por_vencer`: `hoy <= fecha_fin <= hoy + vigencia.ventana_alerta_dias`.
+- Los vencidos se clasifican como `Vencida renovada` o `Vencida no renovada` según el vínculo con la entidad sucesora.
+- Los `por_vencer` ya renovados no se cuentan como pendientes.
+- Se excluyen pacientes retirados. Las entidades retiradas quedan fuera por defecto y se incluyen con `incluir_retiradas=1`.
+- Las entidades en pausa se muestran con etiqueta visual.
+- El resumen se calcula antes de los filtros de estado y renovación para conservar el panorama de vencidos y por vencer.
+- Orden por `fecha_fin` ascendente.
+
+### Endpoints
+
+Prefijo `/api/reportes/vencimientos`.
+
+| Método | Ruta | Permiso | Descripción |
+|---|---|---|---|
+| GET | `/api/reportes/vencimientos` | `reporte.vencimientos_ver` | Reporte paginado, resumen, filtros y `can`. |
+| GET | `/api/reportes/vencimientos/opciones` | `reporte.vencimientos_ver` | Áreas, servicios, profesionales, tipos y ventana. |
+| GET | `/api/reportes/vencimientos/exportar` | `reporte.vencimientos_exportar` | PDF (dompdf) o CSV compatible con Excel. |
+
+Filtros: `sucursal_id`, `tipo_entidad`, `estado` (`todos|vencidos|por_vencer`), `renovacion` (`todas|renovadas|no_renovadas`), `area_id`, `servicio_id`, `profesional_id`, `periodo_desde`, `periodo_hasta`, `search`, `incluir_retiradas`, `page` y `per_page` (máx. 50).
+
+### Contrato de lectura
+
+`EntidadesVencidasReporteContract` / `EloquentEntidadesVencidasReporte`:
+
+- Une `inscripcion_sala` y `paquete_sesiones`.
+- Área de inscripción: `sala.area_id`; área de paquete: `servicio.area_id`.
+- Profesional solo aplica a paquetes; al filtrar por profesional se excluyen inscripciones.
+- Devuelve paciente, tutor, sucursal, área, servicio, sala/profesional, fechas, monto, cantidad de sesiones, estado almacenado, `renovada`, `retirada` y `en_pausa`.
+- No audita ni aplica permisos: Reportes resuelve el alcance y los tipos permitidos.
+
+### Permisos y auditoría
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `reporte.vencimientos_ver` | sí | sí | sí |
+| `reporte.vencimientos_exportar` | sí | sí | no |
+
+- Consulta: `reportes/reporte_vencimientos/CONSULTAR`.
+- Exportación: `auditoria/exportacion/EXPORTAR` (crítico).
+- La consulta y la exportación usan `AuditRecorderContract` fail-closed.
+
+### Exportación y configuración
+
+- PDF con Dompdf (`resources/views/modules/reportes/vencimientos.blade.php`).
+- CSV con BOM UTF-8, separador `;` y escape de fórmulas.
+- Límite `reportes.vencimientos.export_max_rows` (`REPORTES_VENCIMIENTOS_EXPORT_MAX_ROWS`, defecto 10000).
+- La ventana se reutiliza de 6.4: `vigencia.ventana_alerta_dias`.
+
+### Pruebas
+
+`tests/Feature/Modules/Reportes/VencimientosReporteTest.php`: clasificación de vencidos renovados/no renovados, por vencer, filtros por área/servicio/profesional/período, retiradas, alcance, permisos, opciones, exportaciones y bitácora. Se ejecuta con SQLite y PostgreSQL.
+
+```bash
+docker compose exec backend php artisan test --filter=VencimientosReporteTest
+docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml --filter=VencimientosReporteTest
+```

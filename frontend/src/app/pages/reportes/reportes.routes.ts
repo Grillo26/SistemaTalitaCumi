@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { permissionGuard } from '../../core/guards/permission.guard';
 import { AlertasPageComponent } from './alertas/alertas.page';
 import { IngresosPageComponent } from './ingresos/ingresos.page';
+import { VencimientosPageComponent } from './vencimientos/vencimientos.page';
 
 export const REPORTES_ROUTES: Routes = [
   {
@@ -22,5 +23,12 @@ export const REPORTES_ROUTES: Routes = [
     canActivate: [permissionGuard],
     data: { permission: 'reporte.alertas_ver' },
     title: 'Alertas de próximo pago | TalitaCumi',
+  },
+  {
+    path: 'vencimientos',
+    component: VencimientosPageComponent,
+    canActivate: [permissionGuard],
+    data: { permission: 'reporte.vencimientos_ver' },
+    title: 'Inscripciones vencidas y por vencer | TalitaCumi',
   },
 ];

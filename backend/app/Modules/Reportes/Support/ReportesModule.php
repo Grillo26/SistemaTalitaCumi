@@ -22,6 +22,10 @@ final class ReportesModule
 
     public const MARCA_ALERTAS = 'reportes.alertas';
 
+    public const ENTITY_VENCIMIENTOS = 'reporte_vencimientos';
+
+    public const MARCA_VENCIMIENTOS = 'reportes.vencimientos';
+
     public const CONFIG_ZONA_HORARIA = 'zona_horaria';
 
     public const CONFIG_MONEDA = 'moneda';
