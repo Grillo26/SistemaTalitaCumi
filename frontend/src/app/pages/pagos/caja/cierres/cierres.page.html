@@ -1,0 +1,248 @@
+<div class="space-y-6">
+  <app-page-breadcrumb pageTitle="Cierres de caja" />
+
+  <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">Cierres de caja</h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        Consultá cierres por sucursal y período. Las actas anteriores reemplazadas se conservan para auditoría.
+      </p>
+    </div>
+    <a app-button variant="outline" routerLink="/pagos/caja">Volver a la caja</a>
+  </div>
+
+  @if (error(); as message) {
+    <app-alert variant="error" title="No se pudo cargar el listado" [message]="message" />
+  }
+
+  <app-component-card title="Filtros">
+    <div class="grid gap-4 lg:grid-cols-5">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</label>
+        <app-select-field
+          [options]="branches()"
+          [value]="sucursalFiltro()"
+          ariaLabel="Filtrar por sucursal"
+          (valueChange)="filters.sucursal_id = $event"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Desde</label>
+        <app-inscripcion-date-input ariaLabel="Desde" [(ngModel)]="filters.periodo_desde" />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Hasta</label>
+        <app-inscripcion-date-input ariaLabel="Hasta" [(ngModel)]="filters.periodo_hasta" />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado</label>
+        <app-select-field
+          [options]="estadoOptions"
+          [value]="filters.estado ?? ''"
+          ariaLabel="Filtrar por estado"
+          (valueChange)="filters.estado = $event"
+        />
+      </div>
+      <div class="flex items-end gap-2">
+        <button app-button type="button" (click)="applyFilters()">Aplicar</button>
+        <button app-button variant="outline" type="button" (click)="clearFilters()">Limpiar</button>
+      </div>
+    </div>
+  </app-component-card>
+
+  <app-component-card title="Cierres registrados">
+    <div class="mb-3 text-sm text-gray-500">{{ total() }} cierre(s)</div>
+    <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+      <table app-table class="min-w-full">
+        <thead app-table-header class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
+          <tr app-table-row>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Fecha</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Sucursal</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Versión</th>
+            <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500">Esperado</th>
+            <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500">Contado</th>
+            <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500">Diferencia</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Estado</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500"></th>
+          </tr>
+        </thead>
+        <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+          @for (row of rows(); track row.id) {
+            <tr app-table-row class="cursor-pointer" (click)="openDetail(row)">
+              <td app-table-cell class="px-4 py-4 text-sm font-medium">{{ formatFecha(row.fecha) }}</td>
+              <td app-table-cell class="px-4 py-4 text-sm">{{ row.sucursal_nombre }}</td>
+              <td app-table-cell class="px-4 py-4 text-sm">v{{ row.version }}</td>
+              <td app-table-cell class="px-4 py-4 text-end text-sm">{{ formatBs(row.esperado_efectivo) }}</td>
+              <td app-table-cell class="px-4 py-4 text-end text-sm">{{ formatBs(row.monto_contado) }}</td>
+              <td app-table-cell class="px-4 py-4 text-end text-sm">{{ formatBs(row.diferencia) }}</td>
+              <td app-table-cell class="px-4 py-4 text-sm">
+                <app-badge [color]="row.reemplazado ? 'warning' : 'success'" variant="light" size="sm">
+                  {{ row.estado_label }}
+                </app-badge>
+                @if (row.acta_original_entregada) {
+                  <p class="mt-1 text-xs text-gray-400">Acta original entregada</p>
+                }
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm">
+                <div class="flex justify-end gap-2">
+                  @if (abilities().pdf) {
+                    <button app-button variant="outline" size="sm" type="button" (click)="$event.stopPropagation(); verActa(row)">
+                      Acta
+                    </button>
+                  }
+                  @if (abilities().export) {
+                    <button app-button variant="outline" size="sm" type="button" [disabled]="exporting()" (click)="$event.stopPropagation(); exportar(row)">
+                      CSV
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr app-table-row>
+              <td app-table-cell colspan="8" class="px-4 py-10 text-center text-sm text-gray-500">
+                {{ loading() ? 'Cargando cierres…' : 'No hay cierres con esos filtros.' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mt-4 flex justify-end">
+      <app-pagination [currentPage]="page()" [totalPages]="lastPage()" variant="text-icon" (pageChange)="goToPage($event)" />
+    </div>
+  </app-component-card>
+</div>
+
+<app-modal [open]="detailOpen()" title="Detalle del cierre" size="lg" (closed)="detailOpen.set(false)">
+  <div modal-body class="space-y-4">
+    @if (detailLoading()) {
+      <p class="text-sm text-gray-500">Cargando detalle…</p>
+    } @else if (detailError(); as message) {
+      <app-alert variant="error" [message]="message" />
+    } @else if (detail(); as cierre) {
+      <div class="flex flex-wrap items-center gap-2">
+        <app-badge [color]="cierre.reemplazado ? 'warning' : 'success'" variant="light">{{ cierre.estado_label }}</app-badge>
+        <span class="text-sm text-gray-500">{{ cierre.sucursal_nombre }} · {{ formatFecha(cierre.fecha) }} · v{{ cierre.version }}</span>
+      </div>
+
+      <dl class="grid gap-3 text-sm sm:grid-cols-2">
+        <div><dt class="text-gray-500">Fondo inicial</dt><dd class="font-medium">{{ formatBs(cierre.monto_inicial) }}</dd></div>
+        <div><dt class="text-gray-500">Efectivo bruto</dt><dd class="font-medium">{{ formatBs(cierre.efectivo_bruto) }}</dd></div>
+        <div><dt class="text-gray-500">Anulaciones efectivo</dt><dd class="font-medium">{{ formatBs(cierre.efectivo_anulado) }}</dd></div>
+        <div><dt class="text-gray-500">Ajustes por anulación efectivo</dt><dd class="font-medium">{{ formatBs(cierre.efectivo_ajustes) }}</dd></div>
+        <div><dt class="text-gray-500">QR bruto</dt><dd class="font-medium">{{ formatBs(cierre.qr_bruto) }}</dd></div>
+        <div><dt class="text-gray-500">Anulaciones QR</dt><dd class="font-medium">{{ formatBs(cierre.qr_anulado) }}</dd></div>
+        <div><dt class="text-gray-500">Ajustes por anulación QR</dt><dd class="font-medium">{{ formatBs(cierre.qr_ajustes) }}</dd></div>
+        <div><dt class="text-gray-500">Gastos</dt><dd class="font-medium">{{ formatBs(cierre.gastos_total) }}</dd></div>
+        <div><dt class="text-gray-500">Efectivo esperado</dt><dd class="font-medium">{{ formatBs(cierre.esperado_efectivo) }}</dd></div>
+        <div><dt class="text-gray-500">Efectivo contado</dt><dd class="font-medium">{{ formatBs(cierre.monto_contado) }}</dd></div>
+        <div><dt class="text-gray-500">Diferencia</dt><dd class="font-medium" [class.text-error-600]="cierre.diferencia !== '0.00'">{{ formatBs(cierre.diferencia) }}</dd></div>
+        <div><dt class="text-gray-500">Observaciones</dt><dd class="font-medium">{{ cierre.observaciones ?? 'Sin observaciones' }}</dd></div>
+      </dl>
+
+      @if (cierre.reemplazado_por) {
+        <app-alert
+          variant="warning"
+          title="Acta reemplazada"
+          [message]="'Este cierre fue reemplazado por la versión ' + cierre.reemplazado_por.version + '. Se conserva para auditoría.'"
+        />
+      }
+
+      @if (cierre.contenido; as contenido) {
+        <div class="grid gap-4 lg:grid-cols-2">
+          <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+            <table app-table class="min-w-full">
+              <thead app-table-header class="bg-gray-50 dark:bg-gray-900">
+                <tr app-table-row>
+                  <th app-table-cell class="px-3 py-2 text-start text-xs font-medium text-gray-500">Pago</th>
+                  <th app-table-cell class="px-3 py-2 text-end text-xs font-medium text-gray-500">Monto</th>
+                </tr>
+              </thead>
+              <tbody app-table-body>
+                @for (pago of contenido.pagos; track pago.numero) {
+                  <tr app-table-row>
+                    <td app-table-cell class="px-3 py-2 text-sm">{{ pago.numero }} · {{ pago.medio }}</td>
+                    <td app-table-cell class="px-3 py-2 text-end text-sm">{{ formatBs(pago.monto) }}</td>
+                  </tr>
+                } @empty {
+                  <tr app-table-row><td app-table-cell colspan="2" class="px-3 py-4 text-center text-sm text-gray-500">Sin pagos.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+            <table app-table class="min-w-full">
+              <thead app-table-header class="bg-gray-50 dark:bg-gray-900">
+                <tr app-table-row>
+                  <th app-table-cell class="px-3 py-2 text-start text-xs font-medium text-gray-500">Gasto</th>
+                  <th app-table-cell class="px-3 py-2 text-end text-xs font-medium text-gray-500">Monto</th>
+                </tr>
+              </thead>
+              <tbody app-table-body>
+                @for (gasto of contenido.gastos; track $index) {
+                  <tr app-table-row>
+                    <td app-table-cell class="px-3 py-2 text-sm">{{ gasto.motivo }}</td>
+                    <td app-table-cell class="px-3 py-2 text-end text-sm">{{ formatBs(gasto.monto) }}</td>
+                  </tr>
+                } @empty {
+                  <tr app-table-row><td app-table-cell colspan="2" class="px-3 py-4 text-center text-sm text-gray-500">Sin gastos.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        @if (contenido.ajustes_anulacion && contenido.ajustes_anulacion.length > 0) {
+          <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+            <div class="border-b border-gray-100 px-4 py-3 text-sm font-medium text-gray-700 dark:border-gray-800 dark:text-gray-300">
+              Ajustes por anulación imputados a esta caja
+            </div>
+            <table app-table class="min-w-full">
+              <thead app-table-header class="bg-gray-50 dark:bg-gray-900">
+                <tr app-table-row>
+                  <th app-table-cell class="px-3 py-2 text-start text-xs font-medium text-gray-500">Pago</th>
+                  <th app-table-cell class="px-3 py-2 text-start text-xs font-medium text-gray-500">Fecha del pago</th>
+                  <th app-table-cell class="px-3 py-2 text-start text-xs font-medium text-gray-500">Medio</th>
+                  <th app-table-cell class="px-3 py-2 text-end text-xs font-medium text-gray-500">Monto</th>
+                  <th app-table-cell class="px-3 py-2 text-start text-xs font-medium text-gray-500">Motivo</th>
+                </tr>
+              </thead>
+              <tbody app-table-body>
+                @for (ajuste of (contenido.ajustes_anulacion ?? []); track ajuste.id) {
+                  <tr app-table-row>
+                    <td app-table-cell class="px-3 py-2 text-sm">{{ ajuste.numero_comprobante ?? '—' }}</td>
+                    <td app-table-cell class="px-3 py-2 text-sm">{{ formatFecha(ajuste.fecha_pago) }}</td>
+                    <td app-table-cell class="px-3 py-2 text-sm">{{ ajuste.medio_pago ?? '—' }}</td>
+                    <td app-table-cell class="px-3 py-2 text-end text-sm">{{ formatBs(ajuste.monto) }}</td>
+                    <td app-table-cell class="px-3 py-2 text-sm">{{ ajuste.motivo }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      }
+    }
+  </div>
+  <div modal-footer class="flex justify-between">
+    <div class="flex gap-2">
+      @if (detail(); as cierre) {
+        @if (abilities().pdf) {
+          <button app-button variant="outline" type="button" (click)="verActa(cierre)">Ver acta</button>
+        }
+        @if (abilities().export) {
+          <button app-button variant="outline" type="button" [disabled]="exporting()" (click)="exportar(cierre)">Exportar CSV</button>
+        }
+      }
+    </div>
+    <button app-button variant="outline" type="button" (click)="detailOpen.set(false)">Cerrar</button>
+  </div>
+</app-modal>
+
+<app-caja-acta-viewer
+  [open]="actaOpen()"
+  [cierre]="actaCierre()"
+  (closed)="actaOpen.set(false); actaCierre.set(null)"
+/>

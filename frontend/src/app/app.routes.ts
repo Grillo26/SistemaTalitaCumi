@@ -4,7 +4,6 @@ import { guestGuard } from './core/guards/guest.guard';
 import { permissionGuard } from './core/guards/permission.guard';
 import { AppLayoutComponent } from './layout/shell/app-layout/app-layout.component';
 import { HomeComponent } from './pages/home/home.component';
-import { PagosComponent } from './pages/pagos/pagos.component';
 import { ReportesComponent } from './pages/reportes/reportes.component';
 import { InventarioComponent } from './pages/inventario/inventario.component';
 
@@ -145,9 +144,53 @@ export const routes: Routes = [
         title: 'Estados de pacientes e inscripciones | TalitaCumi',
       },
       {
+        path: 'pagos/comprobantes',
+        canActivate: [permissionGuard],
+        data: { permission: 'comprobante.ver' },
+        loadChildren: () =>
+          import('./pages/pagos/comprobantes/comprobantes.routes').then(
+            (m) => m.COMPROBANTES_ROUTES,
+          ),
+        title: 'Comprobantes | TalitaCumi',
+      },
+      {
+        path: 'pagos/anulaciones',
+        canActivate: [permissionGuard],
+        data: { permission: 'anulacion.ver' },
+        loadChildren: () =>
+          import('./pages/pagos/anulaciones/anulaciones.routes').then((m) => m.ANULACIONES_ROUTES),
+        title: 'Anulaciones de pagos | TalitaCumi',
+      },
+      {
+        path: 'pagos/planes-cuotas',
+        canActivate: [permissionGuard],
+        data: { permission: 'plan_cuotas.ver' },
+        loadChildren: () =>
+          import('./pages/pagos/planes-cuotas/planes-cuotas.routes').then(
+            (m) => m.PLANES_CUOTAS_ROUTES,
+          ),
+        title: 'Planes de cuotas | TalitaCumi',
+      },
+      {
+        path: 'pagos/caja/cierres',
+        canActivate: [permissionGuard],
+        data: { permission: 'caja.ver' },
+        loadChildren: () =>
+          import('./pages/pagos/caja/cierres/cierres.routes').then((m) => m.CAJA_CIERRES_ROUTES),
+        title: 'Cierres de caja | TalitaCumi',
+      },
+      {
+        path: 'pagos/caja',
+        canActivate: [permissionGuard],
+        data: { permission: 'caja.ver' },
+        loadChildren: () => import('./pages/pagos/caja/caja.routes').then((m) => m.CAJA_ROUTES),
+        title: 'Caja diaria | TalitaCumi',
+      },
+      {
         path: 'pagos',
-        component: PagosComponent,
-        title: 'Pagos y caja | TalitaCumi',
+        canActivate: [permissionGuard],
+        data: { permission: 'pago.ver' },
+        loadChildren: () => import('./pages/pagos/pagos.routes').then((m) => m.PAGOS_ROUTES),
       },
       {
         path: 'reportes',

@@ -1,0 +1,174 @@
+<div class="space-y-6">
+  <app-page-breadcrumb pageTitle="Anulaciones de pagos" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">Anulaciones de pagos</h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        Consulta y reporte de pagos anulados, con motivo, usuario, saldo y caja de imputación.
+      </p>
+    </div>
+    @if (abilities().export) {
+      <button app-button variant="outline" type="button" [disabled]="exporting()" (click)="exportar()">
+        {{ exporting() ? 'Exportando…' : 'Exportar CSV' }}
+      </button>
+    }
+  </div>
+
+  @if (listError(); as message) {
+    <app-alert variant="error" title="No se pudo cargar el listado" [message]="message" />
+  }
+
+  <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <app-component-card title="Anulaciones">
+      <p class="text-2xl font-semibold text-gray-800 dark:text-white/90">{{ resumen().cantidad }}</p>
+      <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">En el período filtrado</p>
+    </app-component-card>
+    <app-component-card title="Monto anulado">
+      <p class="text-2xl font-semibold text-gray-800 dark:text-white/90">{{ formatBs(resumen().monto_total) }}</p>
+      <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Total de pagos anulados</p>
+    </app-component-card>
+    <app-component-card title="Ajustes por anulación">
+      <p class="text-2xl font-semibold text-gray-800 dark:text-white/90">{{ resumen().ajustes_cantidad }}</p>
+      <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ formatBs(resumen().ajustes_total) }} imputados a otra caja</p>
+    </app-component-card>
+    <app-component-card title="Motivos">
+      <div class="flex flex-wrap gap-1.5">
+        @for (motivo of resumen().por_motivo; track motivo.motivo_id) {
+          <app-badge color="info" variant="light" size="sm">{{ motivo.motivo_nombre }} · {{ motivo.cantidad }}</app-badge>
+        } @empty {
+          <span class="text-sm text-gray-500 dark:text-gray-400">Sin datos.</span>
+        }
+      </div>
+    </app-component-card>
+  </div>
+
+  <app-component-card title="Filtros">
+    <div class="grid gap-4 lg:grid-cols-3 xl:grid-cols-6">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</label>
+        <app-select-field
+          [options]="sucursalOptions()"
+          [value]="filters.sucursal_id"
+          ariaLabel="Filtrar por sucursal"
+          (valueChange)="filters.sucursal_id = $event"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Desde</label>
+        <app-anulacion-date-input ariaLabel="Desde" [(ngModel)]="filters.periodo_desde" />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Hasta</label>
+        <app-anulacion-date-input ariaLabel="Hasta" [(ngModel)]="filters.periodo_hasta" />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="filtro-paciente">Paciente</label>
+        <input app-input id="filtro-paciente" type="text" placeholder="Nombre" [(ngModel)]="filters.paciente" />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo</label>
+        <app-select-field
+          [options]="motivoOptions()"
+          [value]="filters.motivo_id"
+          ariaLabel="Filtrar por motivo"
+          (valueChange)="filters.motivo_id = $event"
+        />
+      </div>
+      <div class="flex items-end gap-2">
+        <button app-button type="button" (click)="applyFilters()">Aplicar</button>
+        <button app-button variant="outline" type="button" (click)="clearFilters()">Limpiar</button>
+      </div>
+    </div>
+  </app-component-card>
+
+  <app-component-card title="Anulaciones registradas">
+    <div class="mb-3 text-sm text-gray-500 dark:text-gray-400">{{ total() }} anulaciones</div>
+    <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+      <table app-table class="min-w-full">
+        <thead app-table-header class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
+          <tr app-table-row>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Número</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Fecha del pago</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Paciente</th>
+            <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">Monto</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Medio</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Motivo</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Usuario</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Anulación</th>
+            <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">Caja de imputación</th>
+            <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"></th>
+          </tr>
+        </thead>
+        <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+          @for (row of rows(); track row.id) {
+            <tr app-table-row>
+              <td app-table-cell class="px-4 py-4 text-sm font-medium text-gray-800 dark:text-white/90">
+                {{ row.pago?.numero_comprobante ?? '—' }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                {{ formatFecha(row.pago?.fecha_pago) }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                {{ row.paciente_nombre ?? '—' }}
+                @if (row.paciente_codigo) {
+                  <span class="block text-xs text-gray-400">{{ row.paciente_codigo }}</span>
+                }
+              </td>
+              <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-600 dark:text-gray-300">
+                {{ formatBs(row.pago?.monto) }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ row.pago?.medio_pago ?? '—' }}</td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                {{ row.motivo_nombre }}
+                <span class="block text-xs text-gray-400">{{ row.motivo_codigo }}</span>
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">{{ row.usuario_nombre }}</td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                {{ formatFechaHora(row.anulado_en) }}
+              </td>
+              <td app-table-cell class="px-4 py-4 text-sm text-gray-600 dark:text-gray-300">
+                <div class="flex flex-col items-start gap-1">
+                  <span>{{ formatFecha(row.fecha_imputacion) }} · {{ row.caja_estado_label }}</span>
+                  @if (row.es_ajuste) {
+                    <app-badge color="warning" variant="light" size="sm">Ajuste por anulación</app-badge>
+                  }
+                </div>
+              </td>
+              <td app-table-cell class="px-4 py-4 text-end text-sm">
+                <button app-button variant="outline" size="sm" type="button" (click)="open(row)">Ver</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr app-table-row>
+              <td app-table-cell colspan="10" class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                {{ loading() ? 'Cargando anulaciones…' : 'No hay anulaciones con esos filtros. Ampliá el período.' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mt-4 flex justify-end">
+      <app-pagination [currentPage]="page()" [totalPages]="lastPage()" variant="text-icon" (pageChange)="goToPage($event)" />
+    </div>
+  </app-component-card>
+</div>
+
+<app-anulacion-detalle-modal
+  [open]="detailOpen()"
+  [anulacion]="selected()"
+  [canViewReceipt]="abilities().view_receipt"
+  (closed)="closeDetail()"
+  (verComprobante)="verComprobante($event)"
+/>
+
+@if (viewerOpen() && viewerComprobanteId() !== null) {
+  <app-comprobante-viewer
+    [open]="true"
+    [comprobanteId]="viewerComprobanteId()"
+    modo="original"
+    (closed)="closeViewer()"
+  />
+}

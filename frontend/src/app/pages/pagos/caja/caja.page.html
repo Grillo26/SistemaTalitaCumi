@@ -1,0 +1,478 @@
+<div class="space-y-6">
+  <app-page-breadcrumb pageTitle="Caja diaria" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">Caja diaria y cierre</h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        Fondo inicial, pagos por medio, gastos menores, saldo esperado y acta de cierre. Documento interno no fiscal.
+      </p>
+    </div>
+    <div class="flex flex-wrap items-end gap-3">
+      <div class="min-w-56">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</label>
+        <app-select-field
+          [options]="branches()"
+          [value]="sucursalValue()"
+          ariaLabel="Sucursal de la caja"
+          (valueChange)="cambiarSucursal($event)"
+        />
+      </div>
+      <div class="w-44">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Fecha</label>
+        <app-inscripcion-date-input
+          ariaLabel="Fecha de la caja"
+          [ngModel]="fecha()"
+          (ngModelChange)="cambiarFecha($event)"
+        />
+      </div>
+      <a app-button variant="outline" routerLink="/pagos/caja/cierres">Ver cierres</a>
+    </div>
+  </div>
+
+  @if (error(); as message) {
+    <app-alert variant="error" title="No se pudo cargar la caja" [message]="message" />
+  }
+
+  @if (data()?.alerta_cierre) {
+    <app-alert variant="warning" title="Caja sin cerrar" [message]="data()?.alerta_motivo ?? ''" />
+  }
+
+  @if (alertas().length > 0) {
+    <app-component-card title="Alertas de caja">
+      <div class="space-y-3">
+        @for (alerta of alertas(); track alerta.caja_id) {
+          <div class="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-amber-500/30 dark:bg-amber-500/10">
+            <div>
+              <p class="text-sm font-medium text-amber-800 dark:text-amber-300">
+                {{ alerta.sucursal_nombre }} · {{ formatFecha(alerta.fecha) }}
+              </p>
+              <p class="text-xs text-amber-700 dark:text-amber-400">{{ alerta.motivo }}</p>
+            </div>
+            <button app-button variant="outline" size="sm" type="button" (click)="irAAlerta(alerta)">
+              Revisar caja
+            </button>
+          </div>
+        }
+      </div>
+    </app-component-card>
+  }
+
+  @if (loading()) {
+    <app-component-card>
+      <p class="text-sm text-gray-500">Cargando caja…</p>
+    </app-component-card>
+  } @else if (data(); as dia) {
+    <app-component-card title="Estado de la caja">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div class="flex flex-wrap items-center gap-3">
+          <app-badge
+            [color]="dia.estado_dia === 'cerrada' ? 'error' : dia.estado_dia === 'abierta' ? 'success' : 'warning'"
+            variant="light"
+          >
+            {{ dia.estado_dia_label }}
+          </app-badge>
+          <div class="text-sm text-gray-600 dark:text-gray-300">
+            <span class="font-medium">{{ formatFecha(dia.fecha) }}</span>
+            @if (dia.caja; as caja) {
+              <span class="text-gray-400"> · v{{ caja.version }}</span>
+            }
+          </div>
+          @if (dia.pagos_pendientes_caja > 0) {
+            <app-badge color="warning" variant="light" size="sm">
+              {{ dia.pagos_pendientes_caja }} pago(s) pendiente(s) de caja
+            </app-badge>
+          }
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          @if (dia.puede_abrir && abilities().open) {
+            <button app-button type="button" (click)="abrirModalApertura()">Abrir caja</button>
+          }
+          @if (dia.puede_operar && abilities().gasto_registrar) {
+            <button app-button variant="outline" type="button" (click)="abrirModalGasto()">Registrar gasto</button>
+          }
+          @if (dia.puede_operar && abilities().close) {
+            <button app-button type="button" (click)="abrirModalCierre()">Cerrar caja</button>
+          }
+          @if (dia.caja?.estado === 'cerrada' && abilities().reopen) {
+            <button app-button variant="outline" type="button" (click)="abrirModalReapertura()">Reabrir caja</button>
+          }
+          @if (dia.ultimo_cierre && abilities().pdf) {
+            <button app-button variant="outline" type="button" (click)="verActaDelDia()">Ver acta</button>
+          }
+        </div>
+      </div>
+
+      @if (dia.caja?.estado === 'cerrada') {
+        <div class="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+          <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+            <p class="text-gray-500">Efectivo contado</p>
+            <p class="mt-1 font-semibold">{{ formatBs(dia.caja?.monto_contado) }}</p>
+          </div>
+          <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+            <p class="text-gray-500">Diferencia</p>
+            <p class="mt-1 font-semibold" [class.text-error-600]="dia.caja?.diferencia !== '0.00'">
+              {{ formatBs(dia.caja?.diferencia) }}
+            </p>
+          </div>
+          <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+            <p class="text-gray-500">Observaciones</p>
+            <p class="mt-1">{{ dia.caja?.observaciones ?? 'Sin observaciones' }}</p>
+          </div>
+        </div>
+      }
+    </app-component-card>
+
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p class="text-sm text-gray-500">Fondo inicial</p>
+        <p class="mt-2 text-xl font-semibold">{{ formatBs(dia.caja?.monto_inicial ?? '0.00') }}</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p class="text-sm text-gray-500">Efectivo neto</p>
+        <p class="mt-2 text-xl font-semibold">{{ formatBs(dia.totales.efectivo_neto) }}</p>
+        <p class="mt-1 text-xs text-gray-400">
+          Bruto {{ formatBs(dia.totales.efectivo_bruto) }} · Anulado {{ formatBs(dia.totales.efectivo_anulado) }}
+        </p>
+        @if (dia.totales.efectivo_ajustes !== '0.00') {
+          <p class="mt-1 text-xs text-warning-600">Ajustes por anulación: {{ formatBs(dia.totales.efectivo_ajustes) }}</p>
+        }
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p class="text-sm text-gray-500">QR neto</p>
+        <p class="mt-2 text-xl font-semibold">{{ formatBs(dia.totales.qr_neto) }}</p>
+        <p class="mt-1 text-xs text-gray-400">
+          Bruto {{ formatBs(dia.totales.qr_bruto) }} · Anulado {{ formatBs(dia.totales.qr_anulado) }}
+        </p>
+        @if (dia.totales.qr_ajustes !== '0.00') {
+          <p class="mt-1 text-xs text-warning-600">Ajustes por anulación: {{ formatBs(dia.totales.qr_ajustes) }}</p>
+        }
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p class="text-sm text-gray-500">Efectivo esperado</p>
+        <p class="mt-2 text-xl font-semibold">{{ formatBs(dia.totales.esperado_efectivo) }}</p>
+        <p class="mt-1 text-xs text-gray-400">Gastos {{ formatBs(dia.totales.gastos_total) }}</p>
+      </div>
+    </div>
+
+    <app-component-card title="Pagos del día">
+      <div class="mb-3 text-sm text-gray-500">{{ dia.pagos.length }} pago(s) · {{ formatBs(dia.totales.efectivo_bruto) }} efectivo bruto</div>
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead app-table-header class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
+            <tr app-table-row>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Número</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Medio</th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500">Monto</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Estado</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Referencia</th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (pago of dia.pagos; track pago.id) {
+              <tr app-table-row>
+                <td app-table-cell class="px-4 py-3 text-sm font-medium">{{ pago.numero_comprobante }}</td>
+                <td app-table-cell class="px-4 py-3 text-sm">{{ pago.medio_pago }}</td>
+                <td app-table-cell class="px-4 py-3 text-end text-sm">{{ formatBs(pago.monto) }}</td>
+                <td app-table-cell class="px-4 py-3 text-sm">
+                  <app-badge [color]="pago.estado === 'vigente' ? 'success' : 'gray'" variant="light" size="sm">
+                    {{ pago.estado_label }}
+                  </app-badge>
+                  @if (pago.estado === 'anulado' && pago.motivo_anulacion) {
+                    <p class="mt-1 text-xs text-gray-400">{{ pago.motivo_anulacion }}</p>
+                  }
+                  @if (pago.es_ajuste && pago.fecha_imputacion) {
+                    <p class="mt-1 text-xs text-warning-600">Ajuste imputado a la caja del {{ formatFecha(pago.fecha_imputacion) }}</p>
+                  }
+                </td>
+                <td app-table-cell class="px-4 py-3 text-sm">{{ pago.referencia_pago ?? '—' }}</td>
+              </tr>
+            } @empty {
+              <tr app-table-row>
+                <td app-table-cell colspan="5" class="px-4 py-8 text-center text-sm text-gray-500">
+                  No hay pagos registrados para este día.
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </app-component-card>
+
+    @if (dia.ajustes_anulacion.length > 0) {
+      <app-component-card title="Ajustes por anulación">
+        <div class="mb-3 text-sm text-gray-500">
+          Anulaciones de días cerrados imputadas a esta caja. Se descuentan del total del medio correspondiente.
+        </div>
+        <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead app-table-header class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
+              <tr app-table-row>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Número</th>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Fecha del pago</th>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Medio</th>
+                <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500">Monto</th>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Motivo</th>
+                <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Usuario</th>
+              </tr>
+            </thead>
+            <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+              @for (ajuste of dia.ajustes_anulacion; track ajuste.id) {
+                <tr app-table-row>
+                  <td app-table-cell class="px-4 py-3 text-sm font-medium">{{ ajuste.numero_comprobante ?? '—' }}</td>
+                  <td app-table-cell class="px-4 py-3 text-sm">{{ formatFecha(ajuste.fecha_pago) }}</td>
+                  <td app-table-cell class="px-4 py-3 text-sm">{{ ajuste.medio_pago ?? '—' }}</td>
+                  <td app-table-cell class="px-4 py-3 text-end text-sm">{{ formatBs(ajuste.monto) }}</td>
+                  <td app-table-cell class="px-4 py-3 text-sm">{{ ajuste.motivo }}</td>
+                  <td app-table-cell class="px-4 py-3 text-sm">{{ ajuste.usuario }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </app-component-card>
+    }
+
+    <app-component-card title="Gastos menores">
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead app-table-header class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
+            <tr app-table-row>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Motivo</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Detalle</th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500">Monto</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Comprobante</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500">Estado</th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500"></th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (gasto of dia.gastos; track gasto.id) {
+              <tr app-table-row>
+                <td app-table-cell class="px-4 py-3 text-sm">{{ gasto.motivo_codigo ?? '—' }}</td>
+                <td app-table-cell class="px-4 py-3 text-sm">{{ gasto.motivo }}</td>
+                <td app-table-cell class="px-4 py-3 text-end text-sm">{{ formatBs(gasto.monto) }}</td>
+                <td app-table-cell class="px-4 py-3 text-sm">{{ gasto.comprobante ?? 'Sin respaldo' }}</td>
+                <td app-table-cell class="px-4 py-3 text-sm">
+                  <app-badge [color]="gasto.estado === 'vigente' ? 'success' : 'gray'" variant="light" size="sm">
+                    {{ gasto.estado_label }}
+                  </app-badge>
+                  @if (gasto.estado === 'anulado' && gasto.motivo_anulacion) {
+                    <p class="mt-1 text-xs text-gray-400">{{ gasto.motivo_anulacion }}</p>
+                  }
+                </td>
+                <td app-table-cell class="px-4 py-3 text-sm">
+                  @if (gasto.estado === 'vigente' && dia.puede_operar && abilities().gasto_anular) {
+                    <button app-button variant="outline" size="sm" type="button" (click)="abrirAnulacion(gasto)">
+                      Anular
+                    </button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr app-table-row>
+                <td app-table-cell colspan="6" class="px-4 py-8 text-center text-sm text-gray-500">
+                  No hay gastos registrados.
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </app-component-card>
+  }
+</div>
+
+<app-modal [open]="aperturaOpen()" title="Abrir caja" size="sm" (closed)="aperturaOpen.set(false); cerrarModales()">
+  <div modal-body class="space-y-4">
+    <p class="text-sm text-gray-500">Registrá el fondo inicial en efectivo. Solo se puede abrir la caja del día actual.</p>
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="monto-inicial">Monto inicial (Bs)</label>
+      <input app-input id="monto-inicial" type="text" inputmode="decimal" placeholder="0.00" [(ngModel)]="aperturaMonto" />
+      @if (montoError(); as message) {
+        <p class="mt-1 text-sm text-error-600">{{ message }}</p>
+      }
+    </div>
+    @if (formError(); as message) {
+      <app-alert variant="error" [message]="message" />
+    }
+  </div>
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="aperturaOpen.set(false)">Cancelar</button>
+    <button app-button type="button" [disabled]="submitting()" (click)="confirmarApertura()">
+      {{ submitting() ? 'Abriendo…' : 'Abrir caja' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-modal [open]="gastoOpen()" title="Registrar gasto menor" size="md" (closed)="gastoOpen.set(false); cerrarModales()">
+  <div modal-body class="space-y-4">
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo</label>
+      <app-select-field
+        [options]="motivoOptions()"
+        [value]="gasto.motivo_codigo"
+        ariaLabel="Motivo del gasto"
+        (valueChange)="gasto.motivo_codigo = $event"
+      />
+    </div>
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="gasto-detalle">Detalle</label>
+      <textarea app-textarea id="gasto-detalle" rows="2" [(ngModel)]="gasto.motivo" placeholder="Ej. Limpieza del aula de 3 años"></textarea>
+    </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="gasto-monto">Monto (Bs)</label>
+        <input app-input id="gasto-monto" type="text" inputmode="decimal" placeholder="0.00" [(ngModel)]="gasto.monto" />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="gasto-comprobante">Referencia del comprobante</label>
+        <input app-input id="gasto-comprobante" type="text" placeholder="Opcional" [(ngModel)]="gasto.comprobante" />
+      </div>
+    </div>
+    <p class="text-xs text-gray-500">Sin comprobante queda registrado como “sin respaldo”.</p>
+    @if (montoError(); as message) {
+      <p class="text-sm text-error-600">{{ message }}</p>
+    }
+    @if (formError(); as message) {
+      <app-alert variant="error" [message]="message" />
+    }
+  </div>
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="gastoOpen.set(false)">Cancelar</button>
+    <button app-button type="button" [disabled]="submitting()" (click)="confirmarGasto()">
+      {{ submitting() ? 'Registrando…' : 'Registrar gasto' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-modal [open]="cierreOpen()" title="Cerrar caja" size="lg" (closed)="cierreOpen.set(false); cerrarModales()">
+  <div modal-body class="space-y-4">
+    @if (data(); as dia) {
+      <div class="grid gap-3 rounded-xl border border-gray-200 p-4 text-sm sm:grid-cols-3 dark:border-gray-800">
+        <div>
+          <p class="text-gray-500">Efectivo esperado</p>
+          <p class="mt-1 font-semibold">{{ formatBs(dia.totales.esperado_efectivo) }}</p>
+        </div>
+        <div>
+          <p class="text-gray-500">Gastos</p>
+          <p class="mt-1 font-semibold">{{ formatBs(dia.totales.gastos_total) }}</p>
+        </div>
+        <div>
+          <p class="text-gray-500">Anulaciones efectivo</p>
+          <p class="mt-1 font-semibold">{{ formatBs(dia.totales.efectivo_anulado) }}</p>
+        </div>
+      </div>
+
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="monto-contado">Efectivo contado (Bs)</label>
+        <input
+          app-input
+          id="monto-contado"
+          type="text"
+          inputmode="decimal"
+          placeholder="0.00"
+          [ngModel]="cierre.monto_contado"
+          (ngModelChange)="onMontoContadoChange($event)"
+        />
+        @if (montoError(); as message) {
+          <p class="mt-1 text-sm text-error-600">{{ message }}</p>
+        }
+      </div>
+
+      @if (previewLoading()) {
+        <p class="text-sm text-gray-500">Calculando diferencia…</p>
+      } @else if (preview()?.calculo; as calculo) {
+        <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+          <p class="text-sm text-gray-500">Diferencia calculada por el sistema</p>
+          <p class="mt-1 text-lg font-semibold" [class.text-error-600]="calculo.diferencia !== '0.00'">
+            {{ formatBs(calculo.diferencia) }}
+          </p>
+        </div>
+      }
+
+      @if (preview()?.calculo?.requiere_observaciones) {
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="cierre-observaciones">
+            Observaciones (obligatorias por la diferencia)
+          </label>
+          <textarea app-textarea id="cierre-observaciones" rows="3" [(ngModel)]="cierre.observaciones"></textarea>
+        </div>
+      }
+
+      @if (preview()?.calculo?.requiere_confirmacion) {
+        <label class="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
+          <input type="checkbox" [(ngModel)]="cierre.confirmar_diferencia" class="mt-0.5" />
+          <span>Confirmo el cierre con una diferencia superior al umbral de {{ formatBs(preview()?.umbral_diferencia) }}.</span>
+        </label>
+      }
+
+      @if (previewError(); as message) {
+        <app-alert variant="warning" [message]="message" />
+      }
+    }
+
+    @if (formError(); as message) {
+      <app-alert variant="error" [message]="message" />
+    }
+  </div>
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="cierreOpen.set(false)">Cancelar</button>
+    <button app-button type="button" [disabled]="submitting()" (click)="confirmarCierre()">
+      {{ submitting() ? 'Cerrando…' : 'Confirmar cierre' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-modal [open]="reaperturaOpen()" title="Reabrir caja" size="md" (closed)="reaperturaOpen.set(false); cerrarModales()">
+  <div modal-body class="space-y-4">
+    <app-alert
+      variant="warning"
+      title="Reapertura auditada"
+      message="El cierre anterior se conserva. Al volver a cerrar, el acta anterior quedará marcada como reemplazada."
+    />
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="reapertura-motivo">Motivo</label>
+      <textarea app-textarea id="reapertura-motivo" rows="3" [(ngModel)]="reaperturaMotivo" placeholder="Explicá por qué se reabre la caja"></textarea>
+    </div>
+    @if (formError(); as message) {
+      <app-alert variant="error" [message]="message" />
+    }
+  </div>
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="reaperturaOpen.set(false)">Cancelar</button>
+    <button app-button type="button" [disabled]="submitting()" (click)="confirmarReapertura()">
+      {{ submitting() ? 'Reabriendo…' : 'Reabrir caja' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-modal [open]="anularOpen()" title="Anular gasto" size="md" (closed)="anularOpen.set(false); cerrarModales()">
+  <div modal-body class="space-y-4">
+    @if (gastoAnular(); as gasto) {
+      <p class="text-sm text-gray-500">
+        {{ gasto.motivo }} · {{ formatBs(gasto.monto) }}. El gasto no se borra: queda anulado con motivo.
+      </p>
+    }
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300" for="anulacion-motivo">Motivo de la anulación</label>
+      <textarea app-textarea id="anulacion-motivo" rows="3" [(ngModel)]="anulacionMotivo"></textarea>
+    </div>
+    @if (formError(); as message) {
+      <app-alert variant="error" [message]="message" />
+    }
+  </div>
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="submitting()" (click)="anularOpen.set(false)">Cancelar</button>
+    <button app-button type="button" [disabled]="submitting()" (click)="confirmarAnulacion()">
+      {{ submitting() ? 'Anulando…' : 'Anular gasto' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-caja-acta-viewer
+  [open]="actaOpen()"
+  [cierre]="actaCierre()"
+  (closed)="actaOpen.set(false); actaCierre.set(null)"
+/>

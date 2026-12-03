@@ -1,0 +1,52 @@
+<app-modal [open]="open" title="Acta de cierre de caja" size="xl" (closed)="close()">
+  <div modal-body class="space-y-4">
+    @if (cierre; as item) {
+      <div class="flex flex-col gap-3 rounded-xl border border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
+        <div>
+          <p class="text-sm font-semibold text-gray-800 dark:text-white/90">
+            Cierre v{{ item.version }} · {{ formatFecha(item.fecha) }}
+          </p>
+          <p class="text-xs text-gray-500">
+            {{ item.sucursal_nombre }} · Diferencia {{ formatBs(item.diferencia) }}
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <app-badge [color]="item.reemplazado ? 'warning' : 'success'" variant="light" size="sm">
+            {{ item.estado_label }}
+          </app-badge>
+          @if (item.acta_original_entregada) {
+            <app-badge color="info" variant="light" size="sm">Original entregado</app-badge>
+          }
+        </div>
+      </div>
+    }
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button app-button variant="outline" type="button" [disabled]="loading()" (click)="descargar()">
+        Descargar PDF
+      </button>
+      <button app-button type="button" [disabled]="loading()" (click)="imprimir()">
+        Imprimir
+      </button>
+    </div>
+
+    @if (error(); as message) {
+      <app-alert variant="error" title="Acta no disponible" [message]="message" />
+    }
+
+    @if (loading()) {
+      <p class="text-sm text-gray-500">Generando acta…</p>
+    } @else if (safeUrl(); as url) {
+      <iframe
+        #pdfFrame
+        [src]="url"
+        class="h-[70vh] w-full rounded-xl border border-gray-200 dark:border-gray-800"
+        title="Vista previa del acta de cierre"
+      ></iframe>
+    }
+  </div>
+
+  <div modal-footer class="flex justify-end">
+    <button app-button variant="outline" type="button" (click)="close()">Cerrar</button>
+  </div>
+</app-modal>

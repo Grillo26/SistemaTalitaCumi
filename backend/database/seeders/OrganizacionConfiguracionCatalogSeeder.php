@@ -477,6 +477,21 @@ final class OrganizacionConfiguracionCatalogSeeder extends Seeder
                 'visible_recepcion' => true,
             ],
 
+            [
+                'clave' => 'caja.diferencia_umbral',
+                'categoria' => ParameterCategory::PAGOS->value,
+                'descripcion' => 'Diferencia absoluta de cierre que exige confirmación adicional. PROPUESTO - VALIDAR.',
+                'tipo' => ParameterType::DECIMAL->value,
+                'valor' => '50.00',
+                'valor_defecto' => '50.00',
+                'unidad' => 'Bs',
+                'minimo' => '0',
+                'maximo' => '10000',
+                'sensible' => false,
+                'editable' => true,
+                'visible_recepcion' => false,
+            ],
+
             // Formato de documentos (RF-008).
             [
                 'clave' => 'comprobante.prefijo',

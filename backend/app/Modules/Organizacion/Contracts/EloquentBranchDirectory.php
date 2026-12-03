@@ -49,6 +49,17 @@ final class EloquentBranchDirectory implements BranchDirectoryContract
         return $resumenes;
     }
 
+    public function datosComprobante(int $sucursalId): BranchComprobanteResumen
+    {
+        $branch = Branch::query()->find($sucursalId);
+
+        if ($branch === null) {
+            throw new BranchNotFoundException($sucursalId);
+        }
+
+        return BranchComprobanteResumen::fromBranch($branch);
+    }
+
     public function asegurarActiva(int $sucursalId): void
     {
         $branch = Branch::query()

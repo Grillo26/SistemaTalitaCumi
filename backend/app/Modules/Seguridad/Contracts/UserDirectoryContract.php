@@ -21,4 +21,11 @@ interface UserDirectoryContract
      * @throws InactiveUserException
      */
     public function asegurarActivo(int $usuarioId): void;
+
+    /**
+     * Nombre del usuario para snapshots de documentos (08.02/RF-002).
+     *
+     * @throws UserNotFoundException
+     */
+    public function nombre(int $usuarioId): string;
 }

@@ -1,0 +1,72 @@
+<app-modal [open]="open" title="Comprobante" size="xl" (closed)="close()">
+  <div modal-body class="space-y-4">
+    @if (loading()) {
+      <p class="text-sm text-gray-500">Cargando comprobante…</p>
+    } @else if (error(); as message) {
+      <app-alert variant="error" title="Comprobante no disponible" [message]="message" />
+    } @else if (current(); as item) {
+      @if (items().length > 1) {
+        <div class="flex flex-wrap gap-2">
+          @for (comprobante of items(); track comprobante.id; let i = $index) {
+            <button
+              app-button
+              [variant]="i === index() ? 'default' : 'outline'"
+              size="sm"
+              type="button"
+              (click)="seleccionar(i)"
+            >
+              {{ comprobante.numero_visible }}
+            </button>
+          }
+        </div>
+      }
+
+      <div class="flex flex-col gap-3 rounded-xl border border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between dark:border-gray-800">
+        <div>
+          <p class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ item.numero_visible }}</p>
+          <p class="text-xs text-gray-500">{{ item.tipo_label }} · {{ item.sucursal_nombre }}</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <app-badge [color]="item.anulado ? 'gray' : 'success'" variant="light" size="sm">
+            {{ item.anulado ? 'Anulado' : 'Vigente' }}
+          </app-badge>
+          @if (item.original_entregado) {
+            <app-badge color="warning" variant="light" size="sm">Original entregado</app-badge>
+          }
+          <app-badge color="info" variant="light" size="sm">
+            {{ item.reimpresiones }} reimpresión(es)
+          </app-badge>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <app-select-field
+          [options]="papelOptions"
+          [value]="papel()"
+          ariaLabel="Tamaño de papel"
+          (valueChange)="cambiarPapel($event)"
+        />
+        <button app-button variant="outline" type="button" [disabled]="pdfLoading()" (click)="descargar()">
+          Descargar PDF
+        </button>
+        <button app-button type="button" [disabled]="pdfLoading()" (click)="imprimir()">
+          Imprimir
+        </button>
+      </div>
+
+      @if (pdfError(); as message) {
+        <app-alert variant="error" title="PDF no disponible" [message]="message" />
+      }
+
+      @if (pdfLoading()) {
+        <p class="text-sm text-gray-500">Generando PDF…</p>
+      } @else if (safeUrl(); as url) {
+        <iframe #pdfFrame [src]="url" class="h-[70vh] w-full rounded-xl border border-gray-200 dark:border-gray-800" title="Vista previa del comprobante"></iframe>
+      }
+    }
+  </div>
+
+  <div modal-footer class="flex justify-end">
+    <button app-button variant="outline" type="button" (click)="close()">Cerrar</button>
+  </div>
+</app-modal>

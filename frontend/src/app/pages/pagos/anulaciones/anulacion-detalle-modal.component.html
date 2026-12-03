@@ -1,0 +1,74 @@
+<app-modal [open]="open" title="Detalle de la anulación" size="md" (closed)="closed.emit()">
+  <div modal-body class="space-y-4">
+    @if (anulacion; as item) {
+      <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p class="text-sm font-semibold text-gray-800 dark:text-white/90">
+              {{ item.pago?.numero_comprobante ?? 'Pago #' + item.pago_id }}
+            </p>
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              {{ item.paciente_nombre ?? '—' }} · {{ item.paciente_codigo ?? '—' }}
+            </p>
+          </div>
+          <app-badge color="error" variant="light" size="sm">Anulado</app-badge>
+        </div>
+
+        <dl class="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Fecha de anulación</dt>
+            <dd class="font-medium">{{ formatFechaHora(item.anulado_en) }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Usuario</dt>
+            <dd class="font-medium">{{ item.usuario_nombre }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Motivo</dt>
+            <dd class="font-medium">{{ item.motivo_nombre }} <span class="text-xs text-gray-500">({{ item.motivo_codigo }})</span></dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Monto</dt>
+            <dd class="font-medium">{{ formatBs(item.pago?.monto) }} · {{ item.pago?.medio_pago }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Saldo antes / después</dt>
+            <dd class="font-medium">{{ formatBs(item.saldo_antes) }} → {{ formatBs(item.saldo_despues) }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-500 dark:text-gray-400">Caja de imputación</dt>
+            <dd class="flex flex-wrap items-center gap-2 font-medium">
+              <span>{{ formatFecha(item.fecha_imputacion) }} · {{ item.caja_estado_label }}</span>
+              @if (item.es_ajuste) {
+                <app-badge color="warning" variant="light" size="sm">Ajuste por anulación</app-badge>
+              }
+            </dd>
+          </div>
+        </dl>
+
+        @if (item.observaciones) {
+          <div class="mt-4 rounded-lg bg-gray-50 p-3 text-sm text-gray-700 dark:bg-gray-900 dark:text-gray-300">
+            {{ item.observaciones }}
+          </div>
+        }
+      </div>
+
+      <app-alert
+        variant="warning"
+        title="Sin devolución de dinero"
+        message="La anulación registra el efecto contable y de caja. La devolución física se gestiona fuera del sistema."
+      />
+
+      @if (item.comprobante_anulacion_id && canViewReceipt) {
+        <button app-button variant="outline" type="button" (click)="verComprobante.emit(item.comprobante_anulacion_id)">
+          Ver comprobante de anulación
+        </button>
+      }
+    } @else {
+      <p class="text-sm text-gray-500 dark:text-gray-400">No hay datos de la anulación.</p>
+    }
+  </div>
+  <div modal-footer class="flex justify-end">
+    <button app-button type="button" (click)="closed.emit()">Cerrar</button>
+  </div>
+</app-modal>

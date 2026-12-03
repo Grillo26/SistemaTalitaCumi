@@ -77,7 +77,7 @@ app/Modules/Organizacion/
 └── routes-configuracion.php      Configuración (03)
 ```
 
-Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones` y `AgendaTurnos`.
+Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones`, `AgendaTurnos` y `Pagos`.
 
 Reglas de dependencia:
 
@@ -3926,3 +3926,993 @@ El backend revalida permiso, sucursal y estado. Un diagnóstico de otra sucursal
 - El login real está implementado en la Fase 1 del módulo 02 y el alcance real por sucursal está activo desde la Fase 2. La UI obtiene token mediante el interceptor y las páginas de 01/02/03 ya respetan las sucursales asignadas.
 - `database/database.md` y `database/talitacumi_schema.sql` se actualizaron con la implementación real: `users` es la tabla física, Spatie administra roles/permisos y Sanctum usa `personal_access_tokens`. Las definiciones `usuario`/`rol`/`permiso`/`sesion` del SQL quedan como referencia aspiracional.
 - Si se reconstruye la imagen con `--no-dev`, volver a ejecutar `composer install` dentro del contenedor para correr tests.
+
+---
+
+## Módulo 08.01 — Registro de pagos y saldos
+
+Implementación de `docs/08_PAGOS_CAJA/01_registro_pagos_saldos.md` (RF-001 a RF-016, RN-001 a RN-011, CU-01 a CU-03, CA-001 a CA-010, RNF-001 a RNF-012). Módulo: `App\Modules\Pagos`. Constante: `PagosModule::MODULE_URL = '/pagos'`.
+
+### Estructura
+
+```text
+app/Modules/Pagos/
+├── Actions/      RegistrarPagoAction, RejectPagoDeletionAction, RegistroPagoResultado
+├── Contracts/    PayableEntityContract (+ Resumen, Stub), ComprobantePagoContract (implementado por 08.02),
+│                 PagosDelDiaContract (+ Resumen, EloquentPagosDelDia)
+├── Enums/        TipoEntidadPago, EstadoPago
+├── Events/       PagoRegistrado
+├── Exceptions/   PagosDomainException y excepciones de dominio con código HTTP
+├── Http/         Controllers (Pago, PagoEntidad, PagoOpciones, PagoExport), Requests
+├── Listeners/    RecordPagoAudit (síncrono y fail-closed)
+├── Models/       Pago, PagoIdempotencia, SecuenciaPago, MedioPago, BitacoraEntry
+├── Providers/    PagosServiceProvider
+├── Queries/      ListPagosQuery, GetPagoQuery, GetHistorialEntidadQuery, BuscarEntidadPagableQuery
+├── Rules/        MontoPagoRule, SaldoPagoRule, FechaPagoRule, PagoLineasRule, PagoIdempotenciaRule
+├── Support/      PagosModule, PagoPermission, PagoAbilities, PagoPresenter, PagoSnapshot,
+│                 PagoNumberFormatter, PagoCsvExporter
+└── routes.php
+```
+
+Config: `config/pagos.php` → `export_max_rows` (`PAGOS_EXPORT_MAX_ROWS`, 10000).
+
+### Endpoints
+
+Prefijo `/api/pagos`. Rutas estáticas antes de `{id}`.
+
+| Método | Ruta | Componente | Permiso |
+|---|---|---|---|
+| GET | `/` | `ListPagosQuery` | `pago.ver` |
+| GET | `/opciones` | medios activos y tipos de entidad | `pago.ver` |
+| GET | `/buscar-entidades?q=` | `BuscarEntidadPagableQuery` | `pago.registrar` |
+| GET | `/entidades/{tipo}/{id}/historial` | `GetHistorialEntidadQuery` | `pago.ver` |
+| GET | `/exportar` | CSV (`PagoCsvExporter`) | `pago.exportar` |
+| POST | `/` | `RegistrarPagoAction` (201 nuevo, 200 replay) | `pago.registrar` |
+| GET | `/{id}` | `GetPagoQuery` (incluye líneas del grupo) | `pago.ver` |
+| DELETE | `/{id}` | siempre `409 PAGO_DELETE_NOT_ALLOWED` | `pago.ver` |
+
+Filtros del listado: `sucursal_id`, `periodo_desde`, `periodo_hasta`, `paciente_id`, `numero`, `medio_pago`, `estado`, `page`, `per_page` (máx. 50), `sort` (`fecha_pago|numero_correlativo|monto|created_at`), `direction`. Sucursal fuera de alcance → listado vacío. Detalle fuera de alcance → `404 PAGO_NOT_FOUND`.
+
+Cuerpo de registro:
+
+```json
+{
+  "tipo_entidad": "paquete_sesiones",
+  "entidad_id": 12,
+  "clave_idempotencia": "2f0c1e7a-4c1d-4b8e-9d1a-5b1f0c2a9e11",
+  "fecha_pago": "2026-11-25",
+  "motivo_fecha_futura": null,
+  "lineas": [
+    {"medio_pago": "efectivo", "monto": "150.50"},
+    {"medio_pago": "qr", "monto": "349.50", "referencia": "BANCO-998877"}
+  ]
+}
+```
+
+- Montos como string decimal. Más de dos decimales, cero, negativos o floats → `422 PAGO_MONTO_INVALIDO` (se rechaza, no se redondea).
+- Una o dos líneas, medios distintos y activos en el catálogo → `422 PAGO_LINEAS_INVALIDAS`. QR exige referencia.
+- Total > saldo → `409 PAGO_SALDO_EXCEDIDO` con `saldo_maximo`.
+- Tutor opcional: si viene, debe estar activo y asociado al paciente (`422 PAGO_TUTOR_INVALIDO`); si no, se usa el tutor principal activo.
+
+### Reglas y decisiones
+
+- **Entidad pagable (RN-007):** un pago pertenece a una sola entidad (CHECK de "exactamente una" en BD). La sucursal, el paciente y el monto esperado vienen del `PayableEntityContract`, nunca del cliente. Entidades retiradas o anuladas → `409 ENTIDAD_NO_PAGABLE`.
+- **Venta de materiales (10.3):** `tipo_entidad=venta_material` responde `503 MODULO_NO_DISPONIBLE`; la columna existe pero está bloqueada por CHECK.
+- **Correlativo (RF-002, RN-005, RT-003):** contador `secuencia_pago` por sucursal, `lockForUpdate()` dentro de la misma transacción que inserta. Sin secuencia de PostgreSQL, sin huecos al revertir. Número guardado formateado con `comprobante.prefijo` y `comprobante.formato` (`TC-000001`). La API expone `numero_comprobante = <codigo sucursal>-<numero>` (`CEN-TC-000001`), con lo que el número es único visible entre sucursales sin tocar 01.03. **PROPUESTO - VALIDAR.**
+- **Concurrencia (RF-010):** el bloqueo de la fila contadora serializa los registros de una sucursal; toda entidad pertenece a una sucursal, así que el saldo se evalúa con datos confirmados. La prueba de concurrencia real con dos conexiones **no está implementada** (ver pendientes).
+- **Idempotencia (RT-001):** alcance `(usuario, sucursal, clave)`. Huella SHA-256 canónica de la solicitud. Misma clave y misma huella → pago original sin duplicar (200, `replay=true`). Misma clave con otra huella → `409 PAGO_IDEMPOTENCIA_CONFLICTO`. La clave se genera al abrir el modal y se regenera solo ante ese conflicto.
+- **Inmutabilidad (RN-006, RNF-005):** sin PATCH ni Action de anulación. Modelo `Pago` lanza `LogicException` ante cambios no permitidos (solo `vigente → anulado` con campos de anulación). PostgreSQL: trigger `tg_pago_inmutable`.
+- **Saldo (RF-004, RN-011):** monto esperado − suma de pagos `vigente`. El anulado no suma (RT-002, probado con anulación simulada). Estado derivado en la UI: sin pago, a cuenta, pagado.
+- **Fecha (RF-016, RN-009):** calculada con `zona_horaria`. Fechas pasadas permitidas (el cierre de caja de 8.3 decidirá). Fecha futura exige `pago.autorizar_fecha_futura` y motivo (≤500); el registro se marca `critico` en bitácora. **PROPUESTO - VALIDAR.**
+- **Bitácora (RF-015, CA-010):** `RecordPagoAudit`, una fila por pago: `modulo=pagos`, `entidad=pago`, `accion=CREAR`, `critico` según fecha futura. Síncrona y fail-closed: si falla, la transacción completa se revierte (`503 AUDIT_UNAVAILABLE`).
+- **Snapshots:** nombres de sucursal, paciente y tutor, monto esperado y saldo resultante quedan fijos en cada pago (sin N+1 en listado ni comprobante).
+- **Caja (RF-012):** `PagosDelDiaContract::resumen($sucursalId, $fecha)` devuelve totales por medio, solo vigentes. Consumidor: 8.3.
+- **Exportación (RNF-010):** CSV `;` con BOM, escape de fórmulas, `lazy`, límite configurable (`422 EXPORT_TOO_LARGE`) y `registrarExportacion` antes de transmitir. PDF no existe (sin botón).
+
+### Permisos
+
+Seeder `PagosPermissionSeeder`, marca `pagos.registro`, `InitialPermissionMatrix`:
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `pago.ver` | sí | sí | sí |
+| `pago.registrar` | sí | sí | sí |
+| `pago.autorizar_fecha_futura` | sí | sí | no |
+| `pago.exportar` | sí | sí | no |
+
+`pago.anular` **no se crea**: pertenece a 8.4. El backend decide siempre por permiso, nunca por nombre de rol.
+
+Seeders agregados a `DatabaseSeeder`: `MedioPagoSeeder` (efectivo, QR), `PagosPermissionSeeder`, `PagosAccionAuditadaSeeder` (`pagos/pago/CREAR`).
+
+**Etiquetas de 02 (sin tocar `PermissionCatalog` ni `AuditModuleResolver`):** `pago` ya está mapeado a `pagos` y tiene etiqueta; los permisos `pago.autorizar_fecha_futura` y `pago.exportar` usan el fallback (`ucfirst`) de la grilla hasta que 02 los etiquete.
+
+### Contratos
+
+| Contrato | Implementación | Estado |
+|---|---|---|
+| `PayableEntityContract` | `StubPayableEntityContract` | **Stub**: 503 `MODULO_NO_DISPONIBLE`. Implementación real en 06 (inscripciones, paquetes, entrevistas, diagnósticos) y 10.3 (ventas). |
+| `ComprobantePagoContract` | `ComprobanteDisponible` (08.02) | **Real desde 08.02** |
+| `PagosDelDiaContract` | `EloquentPagosDelDia` | Real; consumidor 8.3 pendiente |
+
+Consumidos (reales): `UserBranchAccessContract`, `BranchDirectoryContract::asegurarActiva`, `ParameterReaderContract` (`zona_horaria`, `moneda`, `comprobante.prefijo`, `comprobante.formato`), `TutorDirectoryContract` (`tutoresDePaciente`, `tutorPrincipal`), `AuditRecorderContract::registrarExportacion`.
+
+Sin entidades conectadas, el registro **no crea nada** y responde 503. Las pruebas usan `FakePayableEntityContract` (`tests/Support`), que lee filas reales de `paquete_sesiones`.
+
+### TODOs por módulo consumidor (exactos)
+
+- **06 — Inscripciones y atenciones:** implementar `PayableEntityContract` (resumen por tipo e id, buscar por paciente/CI/número) y bindearlo en `PagosServiceProvider` o en el provider de 06. Luego reemplazar `StubPagoInscripcionContract`, `StubPagoPaqueteContract` y `StubPagoAtencionContract` por adaptadores que deleguen en Pagos (`estadoPago`, `iniciarRegistroPago`). Cambiar `RegistroPagoInscripcion::$pagoId` a nullable. **Requiere confirmación previa.**
+- **04.04 — Pacientes:** implementar `PatientPaymentStatusContract` con un adaptador en Pacientes que delegue en Pagos. **Requiere confirmación previa; no se tocó 03/04.**
+- **8.2 — Comprobante:** implementado en la sección 08.02; `ComprobantePagoContract` ya no es stub.
+- **8.3 — Caja:** consumir `PagosDelDiaContract`; definir si el pago exige caja abierta (hoy no se bloquea).
+- **8.4 — Anulación:** Action que cambie `vigente → anulado` con motivo, usando los campos `anulado_en`, `anulado_por`, `motivo_anulacion`. Debe adquirir el mismo bloqueo `secuencia_pago` de la sucursal. Permiso `pago.anular` lo crea 8.4.
+- **10.3 — Ventas:** habilitar `venta_material`: agregar la FK de `pago.venta_material_id`, quitar el CHECK temporal y `disponibleEnEtapa()`.
+
+### Migraciones
+
+- `2026_12_01_000000_create_medio_pago_table.php`
+- `2026_12_01_000100_create_secuencia_pago_table.php`
+- `2026_12_01_000200_create_pago_table.php` (incluye CHECK y trigger de PostgreSQL)
+- `2026_12_01_000300_create_pago_idempotencia_table.php`
+
+El esquema de referencia (`database/talitacumi_schema.sql`) y `database/database.md` están sincronizados. Las migraciones de 2026_12_01 no modifican tablas existentes.
+
+### Pruebas
+
+- Unit `Tests\Unit\Modules\Pagos\Rules\PagoRulesTest`: montos (incluye floats y 3 decimales), saldo, fecha, líneas, huella de idempotencia y formato del correlativo.
+- Feature `PagoRegistroTest`: CA-001 a CA-004, pago combinado, idempotencia (doble envío y conflicto), reversión sin saltos de correlativo ante fallo de bitácora, fecha futura, tutor, medios, montos, entidad retirada, alcance, sucursal inactiva, stub 503, cancelación de DELETE.
+- Feature `PagoListadoTest`: alcance del listado, whitelist de orden y `per_page`, detalle fuera de alcance, historial con anulados (CA-006, RT-002), pagos del día por medio, CSV con permiso/BOM/límite, catálogo de medios, búsqueda 503 y limitada por alcance.
+- PostgreSQL `PagoConstraintTest`: trigger de inmutabilidad, solo cambios de anulación, FK de medio, CHECK de referencia QR y de entidad única. Se omiten en SQLite.
+
+Ejecución de 08.01: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bin/phpunit --configuration=phpunit.pgsql.xml --filter=Pagos` (PostgreSQL). La suite conjunta 08.01+08.02 suma 63 SQLite y 71 PostgreSQL en verde.
+
+### Checklist RF / RN / CA
+
+| RF | Estado | Evidencia / pendiente |
+|---|---|---|
+| RF-001 Registrar pago | Parcial | Registro completo; entidades reales pendientes de 06 (503) |
+| RF-002 Correlativo | Completo | `secuencia_pago` con lock, pruebas de reversión |
+| RF-003 Total o a cuenta | Completo | `PagoRegistroTest` CA-001, CA-002 |
+| RF-004 Saldo | Completo | Solo vigentes; `GetHistorialEntidadQuery` |
+| RF-005 Medios | Completo | Catálogo `medio_pago`, FK y CHECK en BD |
+| RF-006 Búsqueda de entidad | Parcial | Endpoint y contrato listos; implementación de 06 pendiente (503) |
+| RF-007 Historial por entidad | Completo | Endpoint y modal de registro; ficha de 06 pendiente |
+| RF-008 Listado filtrable | Completo | Filtros, whitelist, paginación; búsqueda por CI pendiente de 06 |
+| RF-009 Detalle | Completo | Detalle, líneas y visor de comprobante desde 08.02 |
+| RF-010 Bloqueo por saldo | Completo | Regla pura + lock + tests |
+| RF-011 Comprobante | Implementado en 08.02 | Emisión y PDF en la sección 08.02 |
+| RF-012 Vinculación con caja | Parcial | `PagosDelDiaContract` listo; consumidor 8.3 |
+| RF-013 Venta de materiales | Stub | 503; 10.3 pendiente |
+| RF-014 Acceso por sucursal | Completo | Alcance en listado, detalle, historial, búsqueda y registro |
+| RF-015 Bitácora | Completo | `RecordPagoAudit` fail-closed |
+| RF-016 Validación de fecha | Completo | Futura con permiso y motivo, marcada crítica |
+
+| RN | Estado |
+|---|---|
+| RN-001 Pagos adelantados | Completo: no se bloquea por fecha del servicio |
+| RN-002 Medios aceptados | Completo |
+| RN-003 Pago a cuenta | Completo |
+| RN-004 Saldo no negativo | Completo |
+| RN-005 Correlativo por sucursal | Completo |
+| RN-006 No se borra | Completo: DELETE 409, modelo y trigger |
+| RN-007 Un pago, una entidad | Completo: CHECK y Action; venta bloqueada |
+| RN-008 Comprobante no fiscal | Implementado en 08.02 | Leyenda desde parámetro |
+| RN-009 Fecha no futura | Completo |
+| RN-010 Sucursal del pago | Completo: la sucursal sale de la entidad |
+| RN-011 Un pago anulado no cuenta | Completo para saldo; la anulación es de 8.4 |
+
+| CA | Estado |
+|---|---|
+| CA-001 a CA-007 | Cubiertos por tests |
+| CA-008 Comprobante automático | Cubierto por 08.02 |
+| CA-009 Control por sucursal | Cubierto (404 y listado vacío) |
+| CA-010 Bitácora | Cubierto |
+
+| RNF | Estado |
+|---|---|
+| RNF-001 / RNF-002 | Índices y paginación; sin benchmark de 10.000 pagos |
+| RNF-005 Inmutabilidad | Completo |
+| RNF-008 Pasos desde la ficha | Pendiente de la integración en 06 |
+| RNF-010 Exportación | CSV completo; comprobante PDF en 08.02 |
+| RNF-011 Medios configurables | Catálogo y seeder |
+| RNF-012 Bitácora | Completo |
+
+### Pendientes y riesgos conocidos
+
+1. **Conexión con 06 y 04:** requiere tu confirmación (cambia providers de otros módulos). Hasta entonces el registro responde 503 en la API real.
+2. **Concurrencia en PostgreSQL:** el bloqueo está implementado, pero no hay prueba con dos conexiones simultáneas. Es el punto a cubrir antes de producción.
+3. **Auditoría del detalle (decisión abierta):** `GET /pagos/{id}` no se audita. Si se decide, usar `registrarConsultaSensible` con fail-closed.
+4. **Fichas de 06 y modal reutilizable:** el modal existe en `/pagos`; la integración en las fichas de salas, paquetes y atenciones depende del punto 1.
+5. **Estado de la entidad:** la lista de estados no pagables (`retirada`, `retirado`, `anulada`, `anulado`) es provisional y debe confirmarla 06.
+
+---
+
+## Módulo 08.02 — Comprobante de pago imprimible
+
+Implementación de `docs/08_PAGOS_CAJA/02_comprobante_pago_imprimible.md` (RF-001 a RF-015, RN-001 a RN-010, CU-01 a CU-03, CA-001 a CA-010). Vive dentro de `App\Modules\Pagos`.
+
+### Qué resuelve
+
+- Emite un comprobante por cada pago, en la **misma transacción** de 08.01, mediante un listener de `PagoRegistrado`.
+- Guarda un snapshot inmutable de lo que se imprime en `comprobante.contenido`.
+- Genera PDF bajo demanda (no guarda PDFs) con dompdf.
+- Controla original vs. reimpresión en `comprobante_entrega`.
+- Emite el comprobante de anulación como Action invocable por 8.4.
+- Lista y busca comprobantes con alcance por sucursal.
+
+### Librería PDF
+
+Instalada: **dompdf/dompdf v3.1.6**. Requiere `ext-dom`, `ext-mbstring`, `ext-gd` (presentes en la imagen) y fuentes DejaVu incluidas. El `vendor` es un volumen; al agregar dependencias hay que reconstruir la imagen:
+
+```bash
+docker compose exec backend composer require dompdf/dompdf
+docker compose build backend
+docker compose up -d backend
+```
+
+El renderer está aislado en `ComprobanteRendererContract`. Si la librería no está disponible, `UnavailableComprobanteRenderer` responde `503 PDF_UNAVAILABLE`; el resto del módulo sigue operativo.
+
+Perfiles: **A5** (default), **A4** y **térmico 80 mm × 200 mm** (`PROPUESTO - VALIDAR`). Configuración en `config/pagos.php` (`comprobante.papel_default`, `papel_termico_alto_mm`, `mostrar_firma`). No hay editor de plantillas.
+
+### Snapshot y logo
+
+Al emitir se guarda en `comprobante.contenido`:
+
+- centro: nombre, dirección, teléfono y logo;
+- sucursal: código, nombre, dirección y teléfono;
+- número correlativo y visible;
+- fecha de pago y fecha de emisión formateadas en `zona_horaria`;
+- paciente y tutor: solo nombres;
+- concepto y período;
+- monto exacto y texto en Bs;
+- medio y referencia manual de QR;
+- usuario que registró;
+- saldo pendiente solo si es mayor a cero;
+- leyenda desde `comprobante.leyenda_no_factura`;
+- moneda.
+
+El logo se **congela** en una copia privada (`storage/app/private/comprobantes/logos`) y el snapshot guarda ruta + hash. Cambiar el logo público no altera reimpresiones. No se guardan CI, diagnóstico ni datos clínicos.
+
+### Numeración
+
+- **Comprobante de pago:** usa el número ya emitido por 08.01 (`pago.numero_correlativo`), y el visible `sucursal_codigo-numero` (`CEN-TC-000001`). No hay una segunda secuencia de pagos.
+- **Comprobante de anulación:** `secuencia_comprobante` por sucursal y tipo, con `insertOrIgnore` + `lockForUpdate` en la transacción; se formatea con `comprobante.prefijo`/`comprobante.formato` y se rotula `CEN-AN-TC-000001`. No se tocó el catálogo de 01.03.
+- Único `(sucursal_id, tipo, numero_correlativo)`.
+- La búsqueda por número normaliza mayúsculas, espacios, prefijo y ceros: `1`, `TC-000001`, `CEN-TC-000001` encuentran el mismo comprobante dentro del alcance.
+
+### Original, reimpresión y anulación
+
+- `GET /api/pagos/comprobantes/{id}/pdf`: primera entrega **original**. Inserta una fila `original` en `comprobante_entrega`; si ya existe → `409 COMPROBANTE_YA_ENTREGADO`.
+- `POST /api/pagos/comprobantes/{id}/reimprimir`: genera el PDF con marca **REIMPRESIÓN** y fecha/hora, inserta la entrega y audita **antes** de devolver el PDF. Si falla la bitácora → `503 AUDIT_UNAVAILABLE` y no se entrega PDF.
+- Si el pago está anulado, el original y sus reimpresiones muestran **ANULADO**. El comprobante de anulación es un documento separado y vinculado al original.
+- `EmitirComprobanteAnulacionAction` exige pago anulado, comprobante original existente y que no haya anulación previa. 8.4 la invocará; su disparo real queda como TODO de 8.4.
+- El frontend conserva el Blob original para reintentos de impresión/descarga; no se pide otra reimpresión por un reintento local.
+
+### Endpoints
+
+Prefijo `/api/pagos/comprobantes`, grupo `api` + `auth:sanctum`.
+
+| Método | Ruta | Componente | Permiso |
+|---|---|---|---|
+| GET | `/` | `ListComprobantesQuery` | `comprobante.listar` |
+| GET | `/buscar?numero=` | `BuscarComprobanteQuery` | `comprobante.ver` |
+| GET | `/por-pago/{pagoId}` | `GetComprobantePorPagoQuery` | `comprobante.ver` |
+| GET | `/{id}` | `GetComprobanteQuery` | `comprobante.ver` |
+| GET | `/{id}/pdf?papel=a5` | `EntregarComprobanteOriginalAction` | `comprobante.ver` |
+| POST | `/{id}/reimprimir?papel=a5` | `ReimprimirComprobanteAction` | `comprobante.reimprimir` |
+| DELETE | `/{id}` | siempre `409 COMPROBANTE_DELETE_NOT_ALLOWED` | `comprobante.ver` |
+
+- PDF: `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="comprobante-{sucursal}-{numero}.pdf"`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.
+- Detalle y búsqueda también con `no-store`.
+- Detalle/PDF de otra sucursal → `404 COMPROBANTE_NOT_FOUND`; listado de sucursal ajena → vacío.
+- No hay endpoint para crear el comprobante de anulación; es una Action para 8.4.
+
+### Permisos
+
+Seeder `ComprobantesPermissionSeeder`, marca `pagos.comprobantes`:
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `comprobante.ver` | sí | sí | sí |
+| `comprobante.reimprimir` | sí | sí | sí |
+| `comprobante.listar` | sí | sí | no |
+| `comprobante.exportar_lote` (reservado) | sí | sí | no |
+
+Seeder de acciones: `EMITIR` (no crítica), `REIMPRIMIR` (no crítica), `EMITIR_ANULACION` (crítica).
+
+`AuditModuleResolver` no mapea `comprobante`; la bitácora guarda `modulo='pagos'` y la entidad cae en la etiqueta fallback “Comprobante”. No se modificó 02. `PermissionCatalog` agrupa por fallback “Comprobante”. Anotado como TODO de 02 si se quiere una etiqueta específica.
+
+### Contratos y conexiones
+
+- `BranchDirectoryContract::datosComprobante(int)` + `BranchComprobanteResumen` (01): código, nombre, dirección, teléfono. Se agregó con tests.
+- `UserDirectoryContract::nombre(int)` (02): nombre para el snapshot. Se agregó con tests.
+- `PayableEntityContract::resumen()` (08.01) entrega `referencia` y `periodo`. La implementación real sigue pendiente de 06/10; en producción 08.01 ya responde 503 sin entidad real, así que no se inventan comprobantes.
+- `ComprobantePagoContract` de 08.01 se bindea a `ComprobanteDisponible` (true si el renderer está operativo).
+- Listener `EmitirComprobantesDesdePago` sobre `PagoRegistrado`: no se modificó `RegistrarPagoAction`; el evento se despacha dentro de la transacción. Se corrieron los tests de 08.01 antes/después.
+
+### Migraciones
+
+- `2026_12_02_000000_create_secuencia_comprobante_table.php`
+- `2026_12_02_000100_create_comprobante_table.php` (incluye trigger PostgreSQL de inmutabilidad)
+- `2026_12_02_000200_create_comprobante_entrega_table.php` (incluye único parcial de original y trigger append-only)
+
+`database.md` y `talitacumi_schema.sql` quedaron sincronizados. No se modificó ninguna tabla existente.
+
+### Tests
+
+- Unit `ComprobanteRulesTest`: normalización de número, dinero, fechas, filename y view-model con marcas.
+- Feature `ComprobanteEmisionTest`: 1 comprobante por pago, combinado, replay idempotente, snapshot estable ante cambios de centro/sucursal/paciente, logo congelado, saldo a cuenta.
+- Feature `ComprobantePdfTest`: PDF `%PDF`, original único, 409, reimpresión auditada, fail-closed 503, no-store, alcance, por-pago.
+- Feature `ComprobanteAnulacionTest`: vínculo al original, número de anulación, auditoría crítica, pago vigente y duplicado.
+- Feature `ComprobanteListadoTest`: listado admin, recepción denegada, búsqueda por número/ceros/prefijo, DELETE 409, filtros.
+- PostgreSQL `ComprobanteConstraintTest`: trigger de inmutabilidad, único de original y único por pago/tipo; se omiten en SQLite.
+
+Ejecución:
+```bash
+php artisan test --filter=Pagos          # 63 passed, 8 skipped (solo PostgreSQL)
+php vendor/bin/phpunit --configuration=phpunit.pgsql.xml --filter=Pagos  # 71 passed
+```
+
+Suite completa al cerrar 08.02 (SQLite): **1351 passed, 14 skipped, 0 failed (6478 assertions)**. Los 14 skipped son pruebas PostgreSQL-only. `npm run build` del frontend pasa sin errores.
+
+### Checklist RF / RN
+
+| RF | Estado | Evidencia / pendiente |
+|---|---|---|
+| 08.02/RF-001 Generación automática | Implementado | Listener en `PagoRegistrado`, misma transacción. |
+| RF-002 Datos del comprobante | Implementado | Snapshot completo; concepto/período real depende de 06/10. |
+| RF-003 Leyenda no fiscal | Implementado | Parámetro `comprobante.leyenda_no_factura`. |
+| RF-004 PDF A5/A4 | Implementado | dompdf; A5/A4/térmico. |
+| RF-005 Impresión y descarga | Implementado | Visor Blob, iframe, descarga; sin token en URL. |
+| RF-006 Reimpresión con marca | Implementado | `POST /reimprimir`, marca y fecha. |
+| RF-007 Bitácora de reimpresión | Implementado | Listener fail-closed antes del PDF. |
+| RF-008 Listado | Implementado | Admin/Superadmin; filtros y paginación. |
+| RF-009 Búsqueda por número | Implementado | Normalización y alcance. |
+| RF-010 Comprobante de anulación | Action implementada; disparo real pendiente de 8.4 | Tests con pago anulado por factory. |
+| RF-011 Marca ANULADO | Implementado | Se aplica al original/reimpresión según estado del pago. |
+| RF-012 Acceso por sucursal | Implementado | 404 fuera de alcance; listados filtrados. |
+| RF-013 Datos del centro configurables | Implementado | Parámetros de 01.03; logo congelado. |
+| RF-014 Pago a cuenta | Implementado | Saldo solo si > 0. |
+| RF-015 Exportación masiva | **Diferido** | Permiso reservado; sin endpoint/botón. |
+
+| RN | Estado |
+|---|---|
+| RN-001 Un comprobante por pago | Implementado; único `(tipo,pago_id)`. |
+| RN-002 No es factura | Implementado; leyenda desde parámetro. |
+| RN-003 Reimpresión marcada | Implementado; marca + fecha + bitácora. |
+| RN-004 Comprobante de anulación | Action y vínculo; 8.4 pendiente de disparo. |
+| RN-005 Marca ANULADO | Implementado. |
+| RN-006 Sin eliminación | Implementado; DELETE 409, modelo y trigger. |
+| RN-007 Datos del centro configurables | Implementado. |
+| RN-008 Numeración por sucursal | Pago usa número de 08.01; anulación con contador propio. |
+| RN-009 Pago a cuenta con saldo | Implementado. |
+| RN-010 Acceso por sucursal | Implementado. |
+
+### Pendientes y riesgos
+
+1. **8.4:** debe invocar `EmitirComprobanteAnulacionAction` dentro de su transacción de anulación; hoy no existe el disparo real.
+2. **06/10:** `PayableEntityContract` sigue en stub; producción de 08.01 y, por tanto, emisión de comprobantes, queda bloqueada hasta conectar entidades reales. Los tests usan el doble de 08.01.
+3. **RF-015:** lote PDF diferido por costo; se puede implementar con tope 100 y auditoría.
+4. **Rendimiento:** se midió generación/reimpresión manualmente en desarrollo con dompdf: **~0,20 s** para el original A5 y **~0,21 s** para reimpresión A4/térmico (HTTP local, sin carga concurrente); no hay benchmark formal con 500 comprobantes/día.
+5. **Etiquetas de 02:** `comprobante` no está mapeado en `AuditModuleResolver` ni `PermissionCatalog`; se usan fallbacks sin tocar 02.
+
+---
+
+## Módulo 08.03 — Caja diaria y cierre
+
+Implementa la caja diaria por sucursal, gastos menores, cierre con diferencia y acta PDF, reapertura autorizada, consulta de cierres, alerta de caja sin cerrar y compuerta de caja para 08.01. Prefijo de requisitos: **08.03/RF-0XX**, **08.03/RN-0XX**.
+
+### Modelo de datos
+
+Una sola fila `caja` por `(sucursal_id, fecha)` (08.03/RF-002, RN-001). La reapertura reabre la MISMA fila. Cada cierre se conserva en `caja_cierre` con snapshot JSON inmutable (08.03/RN-009, RNF-005); un nuevo cierre apunta al anterior con `reemplaza_a_id` y el anterior queda marcado como reemplazado al consultarlo, sin modificarse.
+
+Estados del día (08.03/RN-002, RF-014):
+
+| Estado | Pagos | Gastos | Atributo |
+|---|---|---|---|
+| `sin_caja` | Permitidos; quedan pendientes de caja | Bloqueados | Derivado: no existe fila `caja` para la fecha |
+| `abierta` | Permitidos | Permitidos | `caja.estado` |
+| `cerrada` | Bloqueados (`409 CASH_CLOSED`) | Bloqueados | `caja.estado` |
+
+“Pendiente de caja” no se almacena en `pago`: se deriva con un `leftJoin` a `caja` por sucursal y `fecha_pago`. Se expone en `PagoPresenter` como `caja_id`, `caja_estado`, `caja_estado_label` y `pendiente_caja` (08.03/RF-014).
+
+### Fórmulas y anulaciones
+
+La anulación se atribuye por `pago.fecha_pago`, nunca por `anulado_en`:
+
+```text
+efectivo_bruto    = pagos efectivo del día (todos los estados)
+efectivo_anulado  = pagos efectivo del día con estado anulado
+efectivo_neto     = efectivo_bruto - efectivo_anulado
+qr_bruto          = pagos QR del día (todos los estados)
+qr_anulado        = pagos QR anulados
+qr_neto           = qr_bruto - qr_anulado
+gastos            = gastos vigentes de la caja
+esperado_efectivo = monto_inicial + efectivo_bruto - gastos - efectivo_anulado
+```
+
+El QR se informa por separado y no entra en el efectivo esperado (08.03/RF-007, RN-005). Caso canónico: inicial 200, tres pagos efectivo de 100 con uno anulado → bruto 300, anulado 100, esperado **400** (no 300). Test: `CajaAgregacionTest::test_canonical_formula_does_not_discount_cancellation_twice`.
+
+### Compuerta para 08.01
+
+`CajaOperativaContract` (implementación `EloquentCajaOperativa`):
+
+- `asegurarPermitePago(sucursalId, fecha)` se invoca **dentro de la transacción** de `RegistrarPagoAction`, antes de insertar, con `sharedLock()` sobre `caja`.
+- El cierre usa `lockForUpdate()` sobre la misma fila, de modo que no entra un pago durante el cierre.
+- Sin caja devuelve `SIN_CAJA` y permite; abierta permite; cerrada lanza `409 CASH_CLOSED` con `accion_sugerida = REABRIR_CAJA`.
+- `asegurarPermiteAnulacion()` queda documentado como **TODO 8.4**: la anulación real de pagos debe usar la misma compuerta dentro de su transacción; anular un pago de un día cerrado exige reapertura.
+
+Prueba de concurrencia PostgreSQL: `CajaConcurrencyTest` bloquea la fila con `FOR UPDATE` desde otra conexión y verifica que la compuerta con `FOR SHARE` espera y falla con `55P03`; al liberar, vuelve a permitir. `CajaGatePagoTest` verifica además que la consulta de la compuerta contiene `for share`.
+
+### Endpoints
+
+Prefijo `/api/pagos/caja`, middleware `api` + `auth:sanctum`; rutas estáticas antes que `{id}`.
+
+| Método | Ruta | Componente | Permiso |
+|---|---|---|---|
+| GET | `/dia` | `GetCajaDiaQuery` | `caja.ver` |
+| GET | `/alertas` | `GetCajaAlertasQuery` | `caja.ver` |
+| GET | `/gastos/motivos` | `GetCajaGastoMotivosQuery` | `caja.ver` |
+| GET | `/cierre/preview` | `GetCajaCierrePreviewQuery` | `caja.cerrar` |
+| POST | `/abrir` | `AbrirCajaAction` | `caja.abrir` |
+| POST | `/cerrar` | `CerrarCajaAction` | `caja.cerrar` |
+| POST | `/reabrir` | `ReabrirCajaAction` | `caja.reabrir` |
+| POST | `/gastos` | `RegistrarCajaGastoAction` | `caja.gasto_registrar` |
+| POST | `/gastos/{id}/anular` | `AnularCajaGastoAction` | `caja.gasto_anular` |
+| GET | `/cierres` | `ListCajaCierresQuery` | `caja.ver` |
+| GET | `/cierres/{id}` | `GetCajaCierreQuery` | `caja.ver` |
+| GET | `/cierres/{id}/acta` | `EntregarActaCajaAction` | `caja.ver` |
+| POST | `/cierres/{id}/acta/reimprimir` | `ReimprimirActaCajaAction` | `caja.acta_reimprimir` |
+| GET | `/cierres/{id}/exportar` | `ExportCajaCierreCsvQuery` | `caja.exportar` |
+| DELETE | `/cierres/{id}` | `409 CIERRE_DELETE_NOT_ALLOWED` | `caja.ver` |
+| DELETE | `/gastos/{id}` | `409 GASTO_DELETE_NOT_ALLOWED` | `caja.gasto_registrar` |
+| DELETE | `/{id}` | `409 CAJA_DELETE_NOT_ALLOWED` | `caja.ver` |
+
+`GET /dia` y `GET /cierre/preview` reciben `sucursal_id` y `fecha` (por defecto hoy en `zona_horaria`). `preview` acepta `monto_contado` y devuelve la diferencia, `requiere_observaciones` y `requiere_confirmacion` calculados por el backend.
+
+Reglas de cierre:
+
+- `monto_contado >= 0`; la diferencia es `contado - esperado`.
+- Diferencia distinta de cero → observaciones obligatorias (`422 CAJA_OBSERVACIONES_REQUERIDAS`).
+- `|diferencia| > caja.diferencia_umbral` → confirmación explícita (`422 CAJA_DIFERENCIA_CONFIRMACION`). Umbral por parámetro, valor inicial **50.00 PROPUESTO - VALIDAR**.
+- `version` optimista: si no coincide responde `409 CAJA_VERSION_CONFLICTO`.
+- Primera apertura del día con caja abierta existente devuelve la caja con `reutilizada = true` (no duplica). Apertura de días pasados: `422 CAJA_FECHA_INVALIDA`; solo hoy.
+
+Gastos:
+
+- `motivo_codigo` del catálogo activo + `motivo` libre, `monto > 0`, `comprobante` textual opcional (vacío = “sin respaldo”).
+- Idempotencia por `(caja_id, usuario_id, clave_idempotencia)`; misma clave y contenido devuelve el gasto (`replay = true`), contenido distinto `409 CAJA_GASTO_IDEMPOTENCIA_CONFLICTO`.
+- No se editan ni borran: se anulan con motivo (`caja.gasto_anular`), solo con caja abierta. El cierre anterior conserva su snapshot.
+
+Acta:
+
+- PDF A4 generado bajo demanda con dompdf (misma librería de 08.02), desde `caja_cierre.contenido`, sin datos de pacientes.
+- Primera entrega `original` única; si ya existe, `409 ACTA_YA_ENTREGADA`; la reimpresión se marca “REIMPRESIÓN” con fecha y se audita con `REIMPRIMIR_ACTA`.
+- La leyenda no fiscal sale de `comprobante.leyenda_no_factura`; no está hardcodeada.
+- `caja_cierre_entrega` es append-only; `original` único por cierre.
+
+CSV: BOM UTF-8, separador `;`, escape de fórmulas, sin nombres de pacientes; audita con `AuditRecorderContract::registrarExportacion` y límite `pagos.export_max_rows`.
+
+### Permisos
+
+Seeder `CajasPermissionSeeder` (marca `pagos.caja`) y `CajasAccionAuditadaSeeder`.
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `caja.ver` | sí | sí | sí |
+| `caja.abrir` | sí | sí | sí |
+| `caja.cerrar` | sí | sí | sí |
+| `caja.reabrir` | sí | sí | no |
+| `caja.gasto_registrar` | sí | sí | sí |
+| `caja.gasto_anular` | sí | sí | no |
+| `caja.acta_reimprimir` | sí | sí | sí |
+| `caja.exportar` | sí | sí | no |
+
+No se modificó `PermissionCatalog` ni `AuditModuleResolver`: `caja` ya tiene etiqueta; `gasto_caja` usa fallback. El alcance sale de `UserBranchAccessContract`; detalle/acta de otra sucursal responden 404 y los listados se filtran (08.03/RF-015, RN-011).
+
+### Bitácora y eventos
+
+Eventos síncronos, listener `RecordCajaAudit` fail-closed (`503 AUDIT_UNAVAILABLE`), `modulo='pagos'`:
+
+| Acción | Entidad | Crítico |
+|---|---|---|
+| `ABRIR` | `caja` | no |
+| `REGISTRAR_GASTO` | `gasto_caja` | no |
+| `ANULAR_GASTO` | `gasto_caja` | sí |
+| `CERRAR` | `caja` | sí si la diferencia ≠ 0 |
+| `REABRIR` | `caja` | sí |
+| `REIMPRIMIR_ACTA` | `caja` | no |
+
+Los motivos y observaciones libres van en la columna `motivo`; los snapshots solo llevan ids, fechas, montos y código de motivo.
+
+### Migraciones y schema
+
+- `2026_12_03_000000_create_caja_gasto_motivo_table.php`
+- `2026_12_03_000100_create_caja_table.php` (columnas de versión/reapertura + trigger PostgreSQL)
+- `2026_12_03_000200_create_caja_gasto_table.php` (catálogo, anulación, idempotencia + trigger)
+- `2026_12_03_000300_create_caja_cierre_table.php` (snapshot + trigger inmutable)
+- `2026_12_03_000400_create_caja_cierre_entrega_table.php` (original/reimpresión + append-only)
+
+Se agregó el parámetro `caja.diferencia_umbral` al seeder de 01.03. Seeder de motivos: `CajaGastoMotivoSeeder` (limpieza, movilidad, insumos, otros; idempotente). `database.md` y `talitacumi_schema.sql` sincronizados.
+
+### Estructura
+
+```text
+app/Modules/Pagos/
+├── Actions/Caja/            Abrir, Cerrar, Reabrir, Registrar/Anular gasto, Entregar/Reimprimir acta, Rejects
+├── Contracts/Caja/          CajaOperativaContract, EloquentCajaOperativa, ActaCajaRendererContract, view-model
+├── Enums/                   EstadoCaja, EstadoCajaDia, EstadoGastoCaja, TipoEntregaActa
+├── Events/Caja/             CajaAbierta, CajaCerrada, CajaReabierta, CajaGastoRegistrado/Anulado, CajaActaReimpresa
+├── Exceptions/Caja/         Errores con códigos estables
+├── Http/Controllers/Caja/   Caja, CajaGasto, CajaCierre, CajaAlerta
+├── Http/Requests/Caja/      FormRequests
+├── Listeners/Caja/          RecordCajaAudit
+├── Models/                  Caja, CajaGasto, CajaGastoMotivo, CajaCierre, CajaCierreEntrega
+├── Queries/Caja/            Día, preview, alertas, motivos, totales, cierres, CSV
+├── Rules/Caja/              Monto, monto de gasto, diferencia, estado del día, cierre, motivo
+├── Support/Caja/            Settings, totales, snapshot, presenter, abilities, permission, renderer, filename
+└── routes-caja.php
+resources/views/modules/pagos/acta-caja.blade.php
+```
+
+### Pruebas
+
+- Unit `CajaRulesTest`: montos exactos, diferencia, umbral estricto, observaciones, estados del día.
+- Feature `CajaAperturaTest`: CA-001/CA-002, fecha pasada, sucursal inactiva, alcance, caja única, `can`.
+- Feature `CajaAgregacionTest`: CA-003/CA-004, desglose bruto/anulado/neto, fórmula canónica sin doble descuento, QR fuera del esperado, gasto anulado.
+- Feature `CajaGastoTest`: alta, sin respaldo, idempotencia/conflicto, caja no abierta/cerrada, anulación con motivo, fail-closed de bitácora.
+- Feature `CajaCierreTest`: CA-005, diferencia 0, observaciones, umbral/confirmación, versión, preview, reapertura y reemplazo del cierre, alerta, DELETE 409.
+- Feature `CajaActaTest`: CA-006, original único, reimpresión marcada/auditada, snapshot sin pacientes, renderer no disponible.
+- Feature `CajaGatePagoTest`: pagos sin caja pendientes, caja abierta, CA-007 cerrada, estados del contrato, `FOR SHARE` en PostgreSQL.
+- Feature `CajaConsultaTest`: CA-009/CA-010, filtros, alcance, CSV, DELETE.
+- Feature `CajaConcurrencyTest` y `CajaConstraintTest` (solo PostgreSQL): bloqueo exclusivo vs compartido, triggers de inmutabilidad, únicos.
+- Regresión 08.01: `--filter=Pagos` en SQLite y PostgreSQL.
+
+RNF-001/RNF-002: el cierre se resuelve en una transacción con bloqueo y consultas de agregación; no se agregó un benchmark formal con carga concurrente. El acta se genera bajo demanda y no se almacena.
+
+PostgreSQL (`php vendor/bin/phpunit --configuration=phpunit.pgsql.xml --filter=Pagos`): **131 passed, 727 assertions**, incluidos los triggers, la inmutabilidad y la concurrencia de bloqueos.
+
+Suite completa SQLite: **1408 passed, 17 skipped, 0 failed (6876 assertions)**. Los 17 skipped son pruebas PostgreSQL-only. `npm run build` del frontend pasa sin errores.
+
+### Checklist RF / RN
+
+| Requisito | Estado | Evidencia / pendiente |
+|---|---|---|
+| 08.03/RF-001 Abrir caja | Implementado | `AbrirCajaAction`, monto inicial ≥ 0, solo hoy. |
+| 08.03/RF-002 Caja única | Implementado | `UNIQUE (sucursal_id, fecha)`; apertura repetida reutiliza. |
+| 08.03/RF-003 Agregación automática | Implementado | `CajaTotalesQuery` por consulta. |
+| 08.03/RF-004 Separación por medio | Implementado | Efectivo/QR bruto, anulado y neto. |
+| 08.03/RF-005 Gastos menores | Implementado | Catálogo + texto, referencia textual opcional. |
+| 08.03/RF-006 Descuento de anulaciones | Implementado | Anulado por medio y por `fecha_pago`, sin doble descuento. |
+| 08.03/RF-007 Saldo esperado | Implementado | Fórmula de RN-005; QR excluido. |
+| 08.03/RF-008 Efectivo contado | Implementado | Obligatorio al cerrar. |
+| 08.03/RF-009 Acta de cierre | Implementado | PDF A4 dompdf desde snapshot. |
+| 08.03/RF-010 Diferencia | Implementado | `contado - esperado`, observaciones y confirmación. |
+| 08.03/RF-011 Reapertura | Implementado | Permiso + motivo + bitácora crítica. |
+| 08.03/RF-012 Consulta de cierres | Implementado | Sucursal, período, estado, paginación. |
+| 08.03/RF-013 Reimpresión de acta | Implementado | Marca, fecha y `REIMPRIMIR_ACTA`. |
+| 08.03/RF-014 Bloqueo de caja cerrada | Implementado | Compuerta 08.01 + bloqueos; tests SQLite/PG. |
+| 08.03/RF-015 Control por sucursal | Implementado | 404 fuera de alcance; listados filtrados. |
+| 08.03/RF-016 Bitácora | Implementado | Apertura, gasto, anulación, cierre, reapertura y acta. |
+| 08.03/RF-017 Alerta de caja no cerrada | Implementado | `GET /alertas`, sin push; hora `agenda.horario_cierre`. |
+| 08.03/RN-001 Caja única | Implementado | Único físico + acción. |
+| 08.03/RN-002 Estados del día | Implementado | Sin caja/abierta/cerrada. |
+| 08.03/RN-003 Agregación automática | Implementado | Cálculo por consulta. |
+| 08.03/RN-004 Gastos con motivo | Implementado | Catálogo + detalle; anulación con motivo. |
+| 08.03/RN-005 Saldo esperado | Implementado | Bruto − anulado, sin doble descuento. |
+| 08.03/RN-006 Diferencia y observaciones | Implementado | Obligatorias si diferencia ≠ 0 (RN-006 literal difiere de CU-03; se siguió CU-03 y se anota). |
+| 08.03/RN-007 Cierre bloquea la jornada | Implementado | 409 `CASH_CLOSED`. |
+| 08.03/RN-008 Reapertura autorizada | Implementado | Permiso específico y motivo. |
+| 08.03/RN-009 Cierres no se eliminan | Implementado | Inmutables + DELETE 409 + triggers. |
+| 08.03/RN-010 Acta no fiscal | Implementado | Leyenda desde parámetro. |
+| 08.03/RN-011 Acceso por sucursal | Implementado | `UserBranchAccessContract`. |
+
+### Pendientes y TODOs
+
+1. **8.4 Anulación de pagos:** implementado en la sección 08.04. `CajaOperativaContract::resolverImputacionAnulacion()` decide la fecha de imputación y bloquea si la caja destino está cerrada.
+2. **9.1 Reportes:** 08.04 expone `AnulacionesReporteContract` para que 9.1 descuente anulaciones; 9.1 sigue sin implementar.
+3. **Apertura retroactiva:** no implementada; solo el día actual. Una caja abierta de días anteriores se puede cerrar o reabrir desde la alerta.
+4. **Comprobante de gasto como archivo:** no implementado; es referencia textual con marca “sin respaldo”.
+5. **CRUD del catálogo de motivos:** solo lectura + seeder; el alta/edición queda para una etapa posterior.
+6. **Umbral y hora de alerta:** `caja.diferencia_umbral = 50.00` y `agenda.horario_cierre = 19:00` son **PROPUESTO - VALIDAR**.
+
+---
+
+## Módulo 08.04 — Anulación de pagos
+
+Implementación de `docs/08_PAGOS_CAJA/04_anulacion_pagos.md` (08.04/RF-001 a RF-016, RN-001 a RN-011, CU-01 a CU-03, CA-001 a CA-010, RNF-001 a RNF-012). Vive dentro de `App\Modules\Pagos`.
+
+### Qué resuelve
+
+- Anula un pago vigente con motivo del catálogo y observaciones.
+- Recalcula el saldo derivado de la entidad y guarda snapshots antes/después.
+- Imputa la anulación a la caja del pago o al día actual como “ajuste por anulación”.
+- Emite el comprobante de anulación de 08.02 en la misma transacción y deja el original marcado **ANULADO**.
+- Audita la anulación como evento crítico y bloquea la reanulación.
+- Lista, resume y exporta anulaciones por período, sucursal, paciente y motivo.
+- **No** devuelve dinero, **no** edita pagos, **no** anula cierres y **no** hace anulaciones masivas.
+
+### Estructura
+
+```text
+app/Modules/Pagos/
+├── Actions/Anulaciones/          AnularPagoAction, AnularPagoResultado
+├── Queries/Anulaciones/          GetAnulacionPagoQuery, GetAnulacionOpcionesQuery,
+│                                 ListAnulacionesQuery, SaldoEntidadPagoQuery,
+│                                 CalcularEfectoAnulacion
+├── Rules/Anulaciones/            EfectoAnulacionRule, ImputacionCajaAnulacionRule,
+│                                 MotivoAnulacionRule
+├── Models/                       MotivoAnulacion, PagoAnulacion
+├── Events/                       PagoAnulado
+├── Listeners/                   RecordPagoAnulacionAudit
+├── Exceptions/Anulaciones/       Códigos estables 404/409/422/503
+├── Http/Controllers/Anulaciones/ AnulacionPago, AnulacionListado
+├── Http/Requests/Anulaciones/    StoreAnulacionPagoRequest, IndexAnulacionRequest
+├── Support/Anulaciones/          Permisos, abilities, presenter, snapshot, CSV, settings,
+│                                 DTO EfectoAnulacion
+├── Contracts/Anulaciones/        VentaMaterialAnulacionContract (+ stub),
+│                                 AnulacionesReporteContract (+ Eloquent),
+│                                 AnulacionReportePdfRendererContract (+ Unavailable)
+└── routes-anulaciones.php
+```
+
+### Endpoints
+
+Prefijo `/api/pagos`. Las rutas estáticas se cargan antes que `routes.php`.
+
+| Método | Ruta | Componente | Permiso |
+|---|---|---|---|
+| GET | `/anulaciones/opciones` | `GetAnulacionOpcionesQuery` | `anulacion.ver` |
+| GET | `/anulaciones` | `ListAnulacionesQuery` | `anulacion.ver` |
+| GET | `/anulaciones/exportar` | `ListAnulacionesQuery` + `AnulacionCsvExporter` | `anulacion.exportar` |
+| GET | `/{pago}/anulacion` | `GetAnulacionPagoQuery` | `pago.ver` |
+| POST | `/{pago}/anulacion` | `AnularPagoAction` | `pago.anular` |
+
+`GET /{pago}/anulacion` es la vista previa y el detalle. Devuelve `efecto`, `efecto_hash` y `motivos` solo si el actor puede anular; devuelve los datos históricos de la anulación solo con `anulacion.ver`. Fuera de alcance responde `404 PAGO_NOT_FOUND`.
+
+Filtros del listado: `sucursal_id`, `periodo_desde`, `periodo_hasta` (fecha de anulación local), `paciente_id`, `paciente` (nombre snapshot), `motivo_id`, `page`, `per_page` (máx. 50), `sort` (`anulado_en|fecha_imputacion`), `direction`. La respuesta incluye `data`, `links`, `meta`, `resumen` y `can` (`view`, `export`, `pdf=false`, `view_receipt`).
+
+### Modelo y schema
+
+- `pago` conserva `estado`, `anulado_en`, `anulado_por`, `motivo_anulacion`; el trigger `tg_pago_inmutable` ya permite `vigente → anulado`. **No se alteró `pago`.**
+- `pago_anulacion` 1:1 con `UNIQUE(pago_id)`, motivo FK, observaciones, usuario, snapshots de saldo (`saldo_antes`, `saldo_despues`) e imputación a caja (`fecha_imputacion`, `es_ajuste`, `caja_id`, `caja_estado_snapshot`). Es inmutable por modelo y trigger PostgreSQL.
+- `motivo_anulacion` es un catálogo cerrado/configurable, no un enum. Códigos: `error_monto`, `error_medio`, `cobro_duplicado`, `qr_no_acreditado`, `cheque_sin_fondo`, `otro`.
+- `paciente_codigo_snapshot` y `usuario_nombre_snapshot` evitan N+1 y permiten exportar sin nombres de pacientes.
+- El `pago.anulacion` no se edita ni se borra; el `DELETE` de pago sigue respondiendo `409`.
+
+### Motivos y observaciones
+
+Seeder `MotivoAnulacionSeeder`, idempotente por código. `otro` exige observaciones (`requiere_observacion=true`, **PROPUESTO - VALIDAR**). No se siembra `devolucion_material`: depende de 10.3 y de validación con el cliente. “Cheque sin fondo” se conserva aunque 08.01 no tenga medio “cheque”. No hay CRUD de motivos en esta entrega: solo lectura y seeder; el CRUD queda pendiente de confirmación.
+
+### Imputación a caja (cambio de 08.03)
+
+Sea `D = fecha_pago` y `T = hoy` en `zona_horaria`:
+
+- Caja de D inexistente o abierta → imputar a **D**.
+- Caja de D cerrada → imputar a **T** como ajuste por anulación.
+- Caja destino cerrada (incluye `D = T` cerrada) → **409 CASH_CLOSED** con `accion_sugerida=REABRIR_CAJA`.
+- Caja destino inexistente → permitir; el ajuste aparece cuando la caja se abra o se consulte.
+
+`CajaOperativaContract::resolverImputacionAnulacion()` toma `lockForUpdate` de las filas de caja dentro de la transacción; la Action bloquea además la fila del pago y `secuencia_pago` de la sucursal. `CajaTotalesQuery` ahora atribuye **bruto por `pago.fecha_pago`** y **anulado por `pago_anulacion.fecha_imputacion`**. Las anulaciones anteriores a 08.04 sin `pago_anulacion` siguen contando por fecha de pago (compatibilidad).
+
+Casos canónicos cubiertos:
+
+- Día X, inicial 200, tres pagos de 100, uno anulado el mismo día → bruto 300, anulado 100, esperado **400**.
+- Día X+1, inicial 100, pago de ayer anulado con caja de ayer cerrada → bruto 0, ajuste 100, esperado **0**.
+- Un ajuste QR solo modifica los totales QR; no entra en el efectivo esperado.
+
+El detalle de caja y el acta muestran `ajustes_anulacion` y los totales `efectivo_ajustes`, `qr_ajustes`, `anulaciones_total`, `ajustes_total`. Los cierres históricos no se recalculan.
+
+### Vista previa y huella
+
+`GET /{pago}/anulacion` calcula el efecto sin escribir. `POST` exige `efecto_hash`; la Action recalcula con locks y, si el efecto cambió (saldo, caja o fecha de imputación), responde **409 ANULACION_EFECTO_CAMBIADO** con el nuevo efecto y hash. La misma regla pura (`EfectoAnulacionRule`) alimenta ambas.
+
+### Permisos
+
+Seeder `AnulacionesPermissionSeeder`, marca `pagos.anulaciones` con `InitialPermissionMatrix`:
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `pago.anular` | sí | sí | no |
+| `anulacion.ver` | sí | sí | no |
+| `anulacion.exportar` | sí | sí | no |
+
+Recepción no accede por defecto al listado/reporte. La solicitud de anulación de Recepción es un proceso externo al sistema. No se modificó `PermissionCatalog` ni `AuditModuleResolver`; `anulacion.*` usa la etiqueta fallback de 02.
+
+### Eventos y bitácora
+
+`PagoAnulado` + `RecordPagoAnulacionAudit`, síncrono y fail-closed:
+
+- `modulo='pagos'`, `entidad='pago'`, `accion='ANULAR'`, `critico=true`.
+- Una fila por la sucursal del pago.
+- `datos_anteriores`: estado vigente, número, monto, medio, fecha, saldo antes, monto esperado y pagado vigente.
+- `datos_nuevos`: estado anulado, motivo, saldo después, fecha de imputación, ajuste, caja.
+- Las observaciones libres van en `bitacora.motivo`; los snapshots no incluyen nombres de pacientes.
+- Si la bitácora falla, la transacción se revierte y la API responde `503 AUDIT_UNAVAILABLE`.
+- Seeder `AnulacionesAccionAuditadaSeeder` agrega `pagos/pago/ANULAR` crítico.
+
+### Comprobante de anulación
+
+`AnularPagoAction` invoca `EmitirComprobanteAnulacionAction` de 08.02 dentro de la misma transacción. Si el pago no tiene comprobante original o la emisión falla, **no se anula**. El comprobante de anulación queda vinculado al original; el original y sus reimpresiones muestran **ANULADO** (08.02/RF-008, RN-007).
+
+### Contratos, stubs y TODOs exactos
+
+- **10.3 — Venta de materiales** (`docs/10_INVENTARIO_VENTAS /03_venta_materiales_stock.md`): `VentaMaterialAnulacionContract` + `StubVentaMaterialAnulacionContract` (`disponible()=false`, `LogicException`). Cuando 10.3 habilite `pago.venta_material_id`, debe reponer stock dentro de la transacción de 08.04 y agregar el motivo `devolucion_material`. 08.01 mantiene la venta bloqueada por CHECK.
+- **9.1 — Reportes de ingresos** (`docs/09_REPORTES_ALERTAS/1_ingresos_diarios_semanales.md`): `AnulacionesReporteContract` real (`totalAnulado`, `anulacionesPorMedio`, `anulacionesPorMotivo`) para que 9.1 descuente anulaciones. 9.1 no se tocó; el contrato usa fechas locales y `zona_horaria`.
+- **06 — Entidades pagables:** `PayableEntityContract` sigue en stub (`503`). 08.04 usa el `monto_esperado_snapshot` real de los pagos cuando el contrato no está disponible; no inventa montos. El saldo vivo se usará cuando 06 conecte el contrato.
+- **PDF del reporte:** `AnulacionReportePdfRendererContract` + `UnavailableAnulacionReportePdfRenderer` (`LogicException`). `can.pdf=false`; no hay botón. El renderer de 08.02 es para comprobantes, no para reportes.
+- **CRUD de motivos:** solo lectura + seeder. Pendiente de confirmación.
+
+### Migraciones y seeders
+
+- `2026_12_04_000000_create_motivo_anulacion_table.php`
+- `2026_12_04_000100_create_pago_anulacion_table.php` (incluye trigger PostgreSQL)
+- `MotivoAnulacionSeeder`, `AnulacionesPermissionSeeder`, `AnulacionesAccionAuditadaSeeder`.
+
+`database/database.md` y `database/talitacumi_schema.sql` quedaron sincronizados. No se renombró ni alteró ninguna columna existente.
+
+### Pruebas
+
+- Unit: `EfectoAnulacionRuleTest`, `ImputacionCajaAnulacionRuleTest`.
+- Feature: `AnulacionPagoTest`, `AnulacionCajaTest`, `AnulacionListadoTest`, `AnulacionContratosTest`.
+- PostgreSQL: `AnulacionConstraintTest` (unique, inmutabilidad, trigger de pago) y `AnulacionConcurrencyTest` (lock del pago y doble anulación).
+- Regresión de 08.01/08.02/08.03: `php artisan test --filter=Pagos` en SQLite y `phpunit.pgsql.xml`.
+- Frontend: `npm run build`.
+
+Resultado de la entrega: SQLite `--filter=Pagos` **155 passed, 13 skipped, 1031 assertions** (los 13 skipped son PostgreSQL-only); PostgreSQL `phpunit.pgsql.xml --filter=Pagos` **168 passed, 1077 assertions**; `npm run build` pasa sin errores. La suite completa SQLite se ejecuta al cerrar la entrega.
+
+### Checklist 08.04/RF y RN
+
+| Requisito | Estado | Evidencia / pendiente |
+|---|---|---|
+| 08.04/RF-001 Anular pago | Implementado | `AnularPagoAction`, `POST /{pago}/anulacion` |
+| 08.04/RF-002 Motivos | Implementado | `motivo_anulacion` + seeder + opciones |
+| 08.04/RF-003 Estado del pago | Implementado | `pago.estado=anulado`; visible en 08.01 |
+| 08.04/RF-004 Recalcular saldo | Implementado | Saldo derivado + snapshots |
+| 08.04/RF-005 Ajustar caja | Implementado | Imputación por `fecha_imputacion`; detalle/acta |
+| 08.04/RF-006 Caja cerrada antigua | Implementado | D cerrada → ajuste en T; T cerrada → 409 |
+| 08.04/RF-007 Comprobante de anulación | Implementado | `EmitirComprobanteAnulacionAction` en la transacción |
+| 08.04/RF-008 Marca ANULADO | Implementado (08.02) | Test de integración |
+| 08.04/RF-009 Bitácora | Implementado | `PagoAnulado` + listener crítico |
+| 08.04/RF-010 Motivo obligatorio | Implementado | FormRequest + Rule; `otro` exige observaciones |
+| 08.04/RF-011 Bloqueo de reanulación | Implementado | `lockForUpdate` + `UNIQUE(pago_id)` + 409 |
+| 08.04/RF-012 Listado | Implementado | `ListAnulacionesQuery` + filtros + resumen |
+| 08.04/RF-013 Reporte/exportación | Parcial | CSV completo; PDF `Unavailable` sin botón |
+| 08.04/RF-014 Control por sucursal | Implementado | `UserBranchAccessContract`; 404 fuera de alcance |
+| 08.04/RF-015 Permiso por rol | Implementado | `pago.anular`; Recepción denegada |
+| 08.04/RF-016 Aviso de efecto | Implementado | Preview + `efecto_hash` + 409 si cambió |
+| 08.04/RN-001 No se borra | Implementado | Sin DELETE; estado + triggers |
+| 08.04/RN-002 Motivo obligatorio | Implementado | 422 sin motivo |
+| 08.04/RN-003 Solo Administración | Implementado | Permisos, sin hardcode de rol |
+| 08.04/RN-004 Recalculo automático | Implementado | Saldo derivado |
+| 08.04/RN-005 Ajuste en caja | Implementado | Fórmula y tests canónicos |
+| 08.04/RN-006 Comprobante de anulación | Implementado | 08.02 |
+| 08.04/RN-007 Marca en original | Implementado (08.02) | Test de integración |
+| 08.04/RN-008 Sin reanulación | Implementado | Lock + unique + 409 |
+| 08.04/RN-009 Sin devolución automática | Implementado como aviso | No mueve dinero; RT-003 documentado |
+| 08.04/RN-010 Acceso por sucursal | Implementado | Alcance en listado, preview y POST |
+| 08.04/RN-011 Trazabilidad | Implementado | Bitácora crítica + snapshots |
+| CA-001 a CA-010 | Cubiertos | Tests de flujo y caja |
+| RNF-001 / RNF-002 | Cumple por diseño | Transacción + índices; sin benchmark formal de 5.000 |
+| RNF-003 a RNF-007 | Fuera de alcance / infraestructura | Auth, HTTPS, backups |
+| RNF-008 | Implementado | 3 pasos desde el detalle |
+| RNF-009 | Cumple por diseño | Índices y consultas agregadas |
+| RNF-010 | Parcial | CSV; PDF deferido |
+| RNF-011 | Parcial | Catálogo + seeder; CRUD pendiente |
+| RNF-012 | Implementado | Bitácora crítica fail-closed |
+
+### Riesgos y pendientes
+
+1. **RT-003:** si la devolución física no ocurre, el ajuste resta de la caja y el cierre mostrará una diferencia positiva. La anulación no devuelve dinero.
+2. **Cierres históricos:** el acta de un día cerrado no cambia; la anulación posterior se ve como ajuste en la caja de imputación. Las anulaciones de días cerrados requieren que la caja destino esté abierta o se reabra.
+3. **06/10.3:** sin entidades reales no hay pagos nuevos; 08.04 queda listo y probado con `FakePayableEntityContract`. No se usan datos falsos.
+4. **10.3:** venta de materiales y devolución de stock quedan bloqueadas por contrato/stub. El motivo `devolucion_material` no se siembra.
+5. **9.1:** debe consumir `AnulacionesReporteContract`; no se tocó 9.1.
+6. **PDF:** reporte PDF pendiente; sin botón.
+7. **Recepción:** sin acceso por defecto; el flujo de solicitud es externo.
+8. **Rendimiento:** índices por sucursal/fecha, motivo y paciente, y listado sin N+1; no hay benchmark formal con 5.000 registros.
+
+---
+
+## Módulo 08.05 — Plan de cuotas
+
+Implementación de `docs/08_PAGOS_CAJA/05_plan_cuotas.md` (08.05/RF-001 a RF-016, RN-001 a RN-011, CU-01 a CU-03, CA-001 a CA-010, RNF-001 a RNF-012). Vive dentro de `App\Modules\Pagos`.
+
+### Qué resuelve
+
+- Crea un plan de cuotas para una **inscripción a sala** o un **paquete de sesiones** con saldo pendiente.
+- Distribuye el saldo en cuotas con monto y vencimiento; la suma debe coincidir exactamente con el saldo de la entidad.
+- Registra pagos imputados a una o varias cuotas usando la transacción de 08.01 (pago, comprobante y caja incluidos).
+- Mantiene el estado de cada cuota: `pendiente`, `parcial`, `pagada`, `anulada`; `vencida` se deriva por fecha y saldo, sin job diario.
+- Anula cuotas sin pagos y planes completos con motivo; recalcula saldo y conserva las cuotas ya pagadas.
+- Revierte automáticamente las imputaciones cuando 08.04 anula un pago.
+- Expone un panel local de cuotas por vencer/vencidas y un contrato para que 9.2 lo consuma.
+- Lista, resume y exporta planes en CSV; **el PDF queda diferido y no tiene botón**.
+- **No** calcula intereses ni recargos, **no** hace cobro automático, **no** notifica por WhatsApp (solo enlace `wa.me`) y **no** elimina planes ni cuotas.
+
+### Estructura
+
+```text
+app/Modules/Pagos/
+├── Actions/PlanCuotas/           CrearPlanCuotasAction, ActualizarPlanCuotasAction,
+│                                 AnularPlanCuotasAction, AnularCuotaAction,
+│                                 RegistrarPagoPlanCuotasAction,
+│                                 ReversarImputacionesPagoAction,
+│                                 PlanCuotasPagoResultado
+├── Queries/PlanCuotas/           SaldoEntidadPagableQuery, GetPlanCuotasOpcionesQuery,
+│                                 GetPlanCuotasQuery, ListPlanesCuotasQuery,
+│                                 GetAlertasCuotasQuery
+├── Rules/PlanCuotas/             PlanCuotasRule, CuotaEstadoRule, CuotaPagoRule
+├── Models/                       PlanCuota, Cuota, CuotaPago
+├── Enums/                        EstadoPlanCuotas, EstadoCuota, EstadoCuotaPago
+├── Events/PlanCuotas/            PlanCuotasCreado, PlanCuotasActualizado,
+│                                 PlanCuotasAnulado, CuotaAnulada,
+│                                 CuotaPagoImputado, CuotaPagoReversado
+├── Listeners/PlanCuotas/         RecordPlanCuotasAudit
+├── Exceptions/PlanCuotas/        Códigos estables 404/409/422/503
+├── Http/Controllers/PlanCuotas/  PlanCuotas, Cuota, CuotaPago, Alerta, Export
+├── Http/Requests/PlanCuotas/     Store, Update, Anular plan/cuota, Registrar pago,
+│                                 Index, Index alertas
+├── Support/PlanCuotas/           Permisos, abilities, presenter, snapshots, CSV,
+│                                 settings, DTO SaldoEntidadPagable
+├── Contracts/PlanCuotas/         CuotasAlertaContract, EloquentCuotasAlerta,
+│                                 CuotaAlertaItem (para 9.2)
+└── routes-plan-cuotas.php
+```
+
+### Endpoints
+
+Prefijo `/api/pagos`. `routes-plan-cuotas.php` se carga antes que `routes-anulaciones.php` y `routes.php` para que `/planes-cuotas/...` no choque con `/{id}`.
+
+| Método | Ruta | Componente | Permiso |
+|---|---|---|---|
+| GET | `/planes-cuotas/opciones` | `GetPlanCuotasOpcionesQuery` | `plan_cuotas.ver` |
+| GET | `/planes-cuotas/alertas` | `GetAlertasCuotasQuery` | `plan_cuotas.ver` |
+| GET | `/planes-cuotas/exportar` | `ListPlanesCuotasQuery` + `PlanCuotasCsvExporter` | `plan_cuotas.exportar` |
+| GET | `/planes-cuotas` | `ListPlanesCuotasQuery` | `plan_cuotas.ver` |
+| POST | `/planes-cuotas` | `CrearPlanCuotasAction` | `plan_cuotas.crear` |
+| GET | `/planes-cuotas/{id}` | `GetPlanCuotasQuery` | `plan_cuotas.ver` |
+| PATCH | `/planes-cuotas/{id}` | `ActualizarPlanCuotasAction` | `plan_cuotas.editar` |
+| POST | `/planes-cuotas/{id}/anular` | `AnularPlanCuotasAction` | `plan_cuotas.anular` |
+| POST | `/planes-cuotas/{plan}/cuotas/{cuota}/anular` | `AnularCuotaAction` | `cuota.anular` |
+| POST | `/planes-cuotas/{plan}/pagos` | `RegistrarPagoPlanCuotasAction` | `pago.registrar` (+ `plan_cuotas.ver`) |
+| DELETE | `/planes-cuotas/{id}` | — | `409 PLAN_CUOTAS_DELETE_NOT_ALLOWED` |
+| DELETE | `/planes-cuotas/{plan}/cuotas/{cuota}` | — | `409 CUOTA_DELETE_NOT_ALLOWED` |
+
+Filtros del listado: `sucursal_id`, `paciente_id`, `paciente` (nombre snapshot), `estado`, `tipo_entidad`, `entidad_id`, `page`, `per_page` (máx. 50), `sort` (`created_at|monto_total|saldo_pendiente|estado`), `direction`. La respuesta incluye `data`, `links`, `meta`, `resumen` (`cantidad`, `monto_total`, `monto_pagado`, `saldo_pendiente`, `planes_activos`) y `can`.
+
+El panel de alertas filtra por `sucursal_id` y `estado` (`todas|por_vencer|vencida`), usa la ventana `dias_alerta_vencimiento` de 01.03 y registra el acceso como consulta sensible. El teléfono del tutor solo se devuelve con `tutor.ver_contacto`.
+
+### Modelo y schema
+
+- `plan_cuotas`: snapshots de sucursal, paciente y tutor; `monto_total`, `monto_pagado`, `monto_anulado`, `saldo_pendiente`, `estado` (`activo|completado|anulado`), `version` optimista y datos de anulación. Unique parcial `(tipo_entidad, entidad_id) WHERE estado='activo'`.
+- `cuota`: `numero`, `monto`, `monto_pagado`, `fecha_vencimiento`, `estado` (`pendiente|parcial|pagada|anulada`), motivo y auditoría de anulación. Unique `(plan_cuotas_id, numero)`.
+- `cuota_pago`: imputación con `monto`, `estado` (`vigente|anulado`), motivo y auditoría de anulación. Unique `(cuota_id, pago_id)`; un pago puede repartirse entre varias cuotas.
+- `monto_pagado` de la cuota y los tres totales del plan son cachés mantenidos por las Actions; la fuente de verdad son `cuota_pago` vigentes y las cuotas.
+- No se guarda `vencida`: `CuotaEstadoRule::efectivo()` la deriva comparando `fecha_vencimiento` con la fecha local.
+- Las FKs usan `RESTRICT`; los modelos bloquean `delete()` y la API responde `409`.
+
+### Reglas de cálculo
+
+- La suma de cuotas se valida en centavos con `bcmath` contra el saldo actual de la entidad. Si no coincide: `422 PLAN_CUOTAS_SUMA_INVALIDA` con `suma`, `saldo` y `diferencia`.
+- Un plan activo por entidad. El unique parcial es el respaldo de concurrencia; la Action responde `409 PLAN_CUOTAS_YA_EXISTE`.
+- Edición solo si el plan está activo y no tiene imputaciones, ni vigentes ni anuladas (`409 PLAN_CUOTAS_CON_PAGOS`). Se reemplazan las cuotas y se incrementa `version`; una versión vieja responde `409 PLAN_CUOTAS_VERSION_CONFLICTO`. El detalle expone `imputaciones_historicas` y `can.editar=false` cuando corresponde.
+- Anulación de cuota solo con `monto_pagado = 0` (`409 CUOTA_CON_PAGOS`). El saldo del plan baja por la parte impaga y `monto_anulado` sube.
+- Anulación de plan: las cuotas pagadas se conservan; las pendientes/parciales pasan a `anulada`; `saldo_pendiente = 0` y `monto_anulado` acumula la parte impaga. No devuelve dinero.
+- La entidad conserva su saldo derivado de 08.01; un nuevo plan puede cubrir el saldo restante.
+
+### Pago imputado y reversión
+
+`RegistrarPagoPlanCuotasAction`:
+
+1. Llama a `RegistrarPagoAction` de 08.01 **dentro de la misma transacción** con una sola línea de pago.
+2. Bloquea el plan después de que 08.01 tomó `secuencia_pago` (orden `secuencia_pago → plan`).
+3. Valida cada imputación contra el saldo de la cuota y la suma contra el monto del pago.
+4. Inserta `cuota_pago`, actualiza `cuota.monto_pagado`, el estado base y los totales del plan.
+5. Emite `CuotaPagoImputado` (bitácora no crítica) y devuelve `plan`, `pago` y `replay`.
+
+Idempotencia: se compara la clave de 08.01 y las imputaciones existentes. Si la clave existe con las mismas cuotas/montos devuelve `200 replay=true`; si difiere responde `409 CUOTA_PAGO_IDEMPOTENCIA_CONFLICTO`.
+
+`AnularPagoAction` de 08.04 invoca `ReversarImputacionesPagoAction` después de marcar el pago como anulado y dentro de su transacción. La reversión marca `cuota_pago.estado='anulado'`, recalcula `cuota.monto_pagado`, los estados base y los totales del plan, y emite `CuotaPagoReversado` (crítico). Si la bitácora falla, no se anula el pago.
+
+### Auditoría
+
+`PlanCuotasAuditEvent` + `RecordPlanCuotasAudit`, síncrono y fail-closed. Entidades/acciones: `plan_cuotas/CREAR`, `plan_cuotas/ACTUALIZAR`, `plan_cuotas/ANULAR`, `cuota/ANULAR`, `cuota/IMPUTAR`, `cuota/REVERSAR`. Una fila por sucursal del plan; snapshots solo con ids, montos, fechas y estados (sin nombres de pacientes). Si la bitácora falla: `503 AUDIT_UNAVAILABLE` y rollback.
+
+### Permisos
+
+Seeder `PlanCuotasPermissionSeeder`, marca `pagos.plan_cuotas` con `InitialPermissionMatrix`:
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `plan_cuotas.ver` | sí | sí | sí |
+| `plan_cuotas.crear` | sí | sí | no |
+| `plan_cuotas.editar` | sí | sí | no |
+| `plan_cuotas.anular` | sí | sí | no |
+| `cuota.anular` | sí | sí | no |
+| `plan_cuotas.exportar` | sí | sí | no |
+
+El pago del plan usa `pago.registrar` y `plan_cuotas.ver`; Recepción puede consultar y pagar, no crear/editar/anular/exportar. El código decide por permiso, nunca por nombre de rol.
+
+### Alertas y contrato para 9.2
+
+`GetAlertasCuotasQuery` devuelve cuotas `pendiente|parcial` con saldo y vencimiento dentro de la ventana o ya vencidas, solo de planes activos y sucursales accesibles. El teléfono se incluye solo con `tutor.ver_contacto`. El frontend arma el enlace `https://wa.me/...` con mensaje prellenado; **no envía automáticamente**.
+
+`CuotasAlertaContract` queda disponible para que 9.2 integre el panel. 9.2 no se implementó en esta entrega. 9.1 no consume todavía los totales de planes; la exportación CSV es la salida de esta etapa.
+
+### Migraciones y seeders
+
+- `2026_12_05_000000_create_plan_cuotas_table.php`
+- `2026_12_05_000100_create_cuota_table.php`
+- `2026_12_05_000200_create_cuota_pago_table.php`
+- `PlanCuotasPermissionSeeder`, `PlanCuotasAccionAuditadaSeeder`.
+- Matriz inicial y catálogo de acciones auditadas actualizados en `DatabaseSeeder`.
+
+`database/database.md` y `database/talitacumi_schema.sql` quedaron sincronizados con estas tablas.
+
+### Frontend
+
+Ruta `/pagos/planes-cuotas` (sidebar “Pagos y caja → Planes de cuotas”, permiso `plan_cuotas.ver`):
+
+- Listado con filtros por sucursal, paciente y estado, resumen y exportación CSV.
+- Detalle con cuotas, imputaciones, edición, anulación de cuota/plan y registro de pago.
+- Panel de alertas con filtro por estado y enlace WhatsApp condicionado por `tutor.ver_contacto`.
+- Modales de alta/edición, pago y anulación; fechas con el componente Flatpickr existente.
+- Sin botón de PDF.
+
+### Pruebas
+
+- Unit: `PlanCuotasRulesTest` (reglas puras de plan, cuota e imputación).
+- Feature: `PlanCuotasCrudTest`, `PlanCuotasPagoTest`, `PlanCuotasAlertaTest`, `PlanCuotasListadoTest`.
+- PostgreSQL: `PlanCuotasConstraintTest` (unique parcial, checks, FKs) y `PlanCuotasConcurrencyTest` (locks de secuencia y plan).
+- Regresión: SQLite `--filter=PlanCuotas` **51 passed, 6 skipped, 363 assertions**; suite completa SQLite (`php artisan test`) **1494 passed, 25 skipped, 7574 assertions**; PostgreSQL `phpunit.pgsql.xml --filter=PlanCuotas` **57 passed, 389 assertions**.
+- Frontend: `npm run build` sin errores.
+
+Resultado de la entrega: SQLite `--filter=PlanCuotas` **51 passed, 6 skipped, 363 assertions**; suite completa SQLite **1494 passed, 25 skipped, 7574 assertions** (los skipped son pruebas PostgreSQL-only); PostgreSQL `--filter=PlanCuotas` **57 passed, 389 assertions**; `npm run build` pasa sin errores.
+
+### Checklist 08.05/RF y RN
+
+| Requisito | Estado | Evidencia / pendiente |
+|---|---|---|
+| 08.05/RF-001 Crear plan | Implementado | `CrearPlanCuotasAction`; solo `inscripcion_sala`/`paquete_sesiones` |
+| 08.05/RF-002 Definir cuotas | Implementado | `PlanCuotasRule`; máximo configurable `PAGOS_PLAN_CUOTAS_MAX` |
+| 08.05/RF-003 Validar suma | Implementado | `bcmath` contra saldo; `PLAN_CUOTAS_SUMA_INVALIDA` |
+| 08.05/RF-004 Estados de cuota | Implementado | `EstadoCuota` + `vencida` derivada |
+| 08.05/RF-005 Actualización automática | Implementado | Pago y reversión recalculan cuota y plan |
+| 08.05/RF-006 Imputación de pagos | Implementado | `RegistrarPagoPlanCuotasAction` + `cuota_pago` |
+| 08.05/RF-007 Saldo del plan | Implementado | `saldo_pendiente` + resumen del listado |
+| 08.05/RF-008 Consulta del plan | Implementado | `GetPlanCuotasQuery` + detalle frontend |
+| 08.05/RF-009 Alertas de vencimiento | Parcial | Panel local + `CuotasAlertaContract`; 9.2 no implementado |
+| 08.05/RF-010 Anulación de cuota | Implementado | `AnularCuotaAction`; solo sin pagos |
+| 08.05/RF-011 Recalcular al anular | Implementado | `monto_anulado`, `saldo_pendiente` y tests |
+| 08.05/RF-012 Bloqueo con pagos | Implementado | `PLAN_CUOTAS_CON_PAGOS`; versión optimista |
+| 08.05/RF-013 Listado filtrable | Implementado | Filtros, resumen y CSV; PDF diferido |
+| 08.05/RF-014 Bitácora | Implementado | Eventos + listener fail-closed |
+| 08.05/RF-015 Control por sucursal | Implementado | `UserBranchAccessContract`; 404 fuera de alcance |
+| 08.05/RF-016 Enlace WhatsApp | Implementado | `wa.me` solo con `tutor.ver_contacto`; sin envío automático |
+| 08.05/RN-001 Plan opcional | Implementado | No se crea automáticamente |
+| 08.05/RN-002 Suma igual al saldo | Implementado | Validación en creación y edición |
+| 08.05/RN-003 Fechas de vencimiento | Implementado | Fecha obligatoria por cuota |
+| 08.05/RN-004 Imputación a una o varias cuotas | Implementado | `cuota_pago` N:M con montos |
+| 08.05/RN-005 Sin intereses ni recargos | Implementado | No hay cálculo de mora |
+| 08.05/RN-006 Bloqueo de modificación | Implementado | Solo plan activo sin pagos; anular y recrear |
+| 08.05/RN-007 Anulación con motivo | Implementado | Motivo obligatorio + permiso |
+| 08.05/RN-008 Recalculo al anular | Implementado | Saldo de plan y entidad derivada |
+| 08.05/RN-009 Alertas integradas | Parcial | Contrato y panel local; consumo por 9.2 pendiente |
+| 08.05/RN-010 Acceso por sucursal | Implementado | Alcance en listado, detalle, acciones y alertas |
+| 08.05/RN-011 Trazabilidad completa | Implementado | Bitácora de crear/editar/imputar/anular/reversar |
+| CA-001 a CA-010 | Cubiertos | Tests de flujo, caja, alertas, WhatsApp y alcance |
+| RNF-001 / RNF-002 | Cumple por diseño | Transacción e índices; sin benchmark formal de 2.000 |
+| RNF-003 a RNF-007 | Fuera de alcance / infraestructura | Auth, HTTPS, backups |
+| RNF-008 | Implementado | Alta en 2 pasos desde el listado |
+| RNF-009 | Cumple por diseño | Índices por sucursal/estado y consultas agregadas |
+| RNF-010 | Parcial | CSV y `wa.me`; PDF diferido sin botón |
+| RNF-011 | Implementado | `PAGOS_PLAN_CUOTAS_MAX` + migraciones versionadas |
+| RNF-012 | Implementado | Bitácora fail-closed |
+
+### Riesgos y pendientes
+
+1. **06 — Entidades pagables:** `PayableEntityContract` sigue en stub (`503`). La creación real y los pagos de plan quedan bloqueados hasta que 06 conecte el contrato; las pruebas usan `FakePayableEntityContract`.
+2. **9.2 — Alertas de próximo pago:** no existe todavía. 08.05 deja el panel local y `CuotasAlertaContract`; la integración queda para 9.2.
+3. **9.1 — Reportes:** no se tocó. La exportación CSV de planes está disponible; los reportes de ingresos no descuentan planes automáticamente.
+4. **PDF:** diferido; `can.pdf=false` y no hay botón.
+5. **Concurrencia:** el orden de locks es `secuencia_pago → plan`; la anulación de 08.04 ya posee pago y secuencia antes de revertir. Cubierto por pruebas PostgreSQL.

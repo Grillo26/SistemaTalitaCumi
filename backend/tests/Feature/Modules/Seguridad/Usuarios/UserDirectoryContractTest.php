@@ -27,6 +27,20 @@ final class UserDirectoryContractTest extends SeguridadTestCase
         $this->assertTrue(true);
     }
 
+    public function test_name_is_available_for_document_snapshots(): void
+    {
+        $user = $this->administracion(['name' => 'Ana Pérez']);
+
+        $this->assertSame('Ana Pérez', app(UserDirectoryContract::class)->nombre($user->id));
+    }
+
+    public function test_name_throws_for_missing_user(): void
+    {
+        $this->expectException(UserNotFoundException::class);
+
+        app(UserDirectoryContract::class)->nombre(999999);
+    }
+
     public function test_asegurar_activo_throws_for_inactive_user(): void
     {
         $user = $this->administracion(['activo' => false]);
