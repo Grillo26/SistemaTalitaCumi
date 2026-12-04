@@ -77,7 +77,7 @@ app/Modules/Organizacion/
 └── routes-configuracion.php      Configuración (03)
 ```
 
-Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones`, `AgendaTurnos`, `Pagos` y `Reportes`.
+Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones`, `AgendaTurnos`, `Pagos`, `Reportes` e `Inventario`.
 
 Reglas de dependencia:
 
@@ -5169,4 +5169,74 @@ Parámetros: `agrupacion=servicio|profesional|sucursal`, `sucursal_id`, `servici
 ```bash
 docker compose exec backend php artisan test --filter=AnaliticaReporteTest
 docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml --filter=AnaliticaReporteTest
+```
+
+---
+
+## Módulo 10.1 — Inventario general (conteo)
+
+Submódulo de artículos de uso interno por sucursal. No registra movimientos de entrada/salida ni valoración económica: solo conteos.
+
+### Endpoints
+
+Prefijo `/api/inventario/general`.
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/articulos` | Listado paginado con búsqueda, sucursal, categoría, estado, faltantes y orden |
+| GET | `/articulos/{id}` | Ficha |
+| GET | `/articulos/{id}/historial` | Historial paginado de conteos |
+| GET | `/opciones` | Categorías y sucursales accesibles |
+| POST | `/articulos` | Alta con conteo inicial |
+| PATCH | `/articulos/{id}` | Edición descriptiva con versión |
+| POST | `/articulos/{id}/conteos` | Registrar conteo |
+| POST | `/articulos/{id}/baja` | Dar de baja con motivo |
+| DELETE | `/articulos/{id}` | Siempre `409 ARTICULO_DELETE_NOT_ALLOWED` |
+| GET | `/articulos/exportar` | PDF o CSV/Excel del listado |
+| GET | `/articulos/{id}/historial/exportar` | PDF o CSV/Excel del historial |
+| GET/POST | `/categorias` | Listado y alta de categorías |
+| GET/PATCH | `/categorias/{id}` | Ficha y edición |
+| POST | `/categorias/{id}/activar` | Activación |
+| POST | `/categorias/{id}/desactivar` | Desactivación con motivo |
+| DELETE | `/categorias/{id}` | Siempre `409 CATEGORIA_DELETE_NOT_ALLOWED` |
+
+### Reglas
+
+- El artículo pertenece a una sucursal y no se mueve entre sucursales.
+- El nombre es único por sucursal entre artículos no dados de baja.
+- Registrar un conteo actualiza cantidad, estado y último conteo del artículo, incrementa la versión y agrega una fila inmutable al historial.
+- Los conteos normales admiten `bueno`, `regular` y `danado`. `de_baja` solo lo escribe la acción de baja, que exige motivo, deja cantidad en cero y crea la fila de historial.
+- La baja es terminal: no admite ediciones ni nuevos conteos.
+- La fecha del conteo no puede ser futura ni anterior al último conteo.
+- Una categoría no se elimina y no se desactiva si tiene artículos activos (no dados de baja).
+- `faltantes=1` devuelve artículos sin stock o dañados, excluyendo los dados de baja.
+
+### Permisos
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---|---|---|
+| `inventario.ver` | sí | sí | sí |
+| `inventario.crear` | sí | sí | no |
+| `inventario.editar` | sí | sí | no |
+| `inventario.registrar_conteo` | sí | sí | no |
+| `inventario.dar_baja` | sí | sí | no |
+| `inventario.exportar` | sí | sí | no |
+| `inventario_categoria.administrar` | sí | sí | no |
+
+El alcance por sucursal reutiliza `sucursal.alcance_global` y `UserBranchAccessContract` con comportamiento fail-closed.
+
+### Auditoría y configuración
+
+- Entidades: `inventario_general` e `inventario_categoria`.
+- Acciones: `CREAR`, `ACTUALIZAR`, `REGISTRAR_CONTEO`, `BAJA`, `ACTIVAR` y `DESACTIVAR`.
+- Las exportaciones usan `AuditRecorderContract::registrarExportacion`.
+- `inventario.export_max_rows` (`INVENTARIO_EXPORT_MAX_ROWS`, defecto 10000) y `inventario.pdf.papel` (`INVENTARIO_PDF_PAPEL`, defecto `a4`).
+
+### Migraciones, seeders y pruebas
+
+Migraciones `2026_12_07_000000_create_inventario_categoria_table`, `2026_12_07_000100_create_inventario_general_table` y `2026_12_07_000200_create_inventario_conteo_table`. Seeders `InventarioPermissionSeeder`, `InventarioAccionAuditadaSeeder` e `InventarioCategoriaSeeder` (Limpieza, Mobiliario, Equipos, Otros).
+
+```bash
+docker compose exec backend php artisan test tests/Feature/Modules/Inventario
+docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml tests/Feature/Modules/Inventario
 ```

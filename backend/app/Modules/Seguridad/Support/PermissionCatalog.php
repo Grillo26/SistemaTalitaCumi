@@ -38,6 +38,8 @@ final class PermissionCatalog
         'pago' => 'Pagos',
         'caja' => 'Caja',
         'reporte' => 'Reportes',
+        'inventario' => 'Inventario general',
+        'inventario_categoria' => 'Categorías de inventario',
         'clinico' => 'Clínico',
     ];
 
@@ -62,6 +64,8 @@ final class PermissionCatalog
         'matriz' => 42,
         'bitacora' => 43,
         'reporte' => 50,
+        'inventario' => 60,
+        'inventario_categoria' => 61,
     ];
 
     private const ACTION_LABELS = [
@@ -85,6 +89,8 @@ final class PermissionCatalog
         'editar_datos' => 'Editar datos',
         'cambiar_estado' => 'Cambiar estado',
         'administrar' => 'Administrar',
+        'registrar_conteo' => 'Registrar conteo',
+        'dar_baja' => 'Dar de baja',
         'ver_operativos' => 'Ver operativos',
         'restaurar' => 'Restaurar',
         'exportar' => 'Exportar',
@@ -120,6 +126,8 @@ final class PermissionCatalog
         'editar_datos' => 33,
         'cambiar_estado' => 40,
         'administrar' => 50,
+        'registrar_conteo' => 51,
+        'dar_baja' => 52,
         'ver_operativos' => 60,
         'restaurar' => 70,
         'exportar' => 80,

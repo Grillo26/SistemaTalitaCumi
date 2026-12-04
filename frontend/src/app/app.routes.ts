@@ -4,7 +4,6 @@ import { guestGuard } from './core/guards/guest.guard';
 import { permissionGuard } from './core/guards/permission.guard';
 import { AppLayoutComponent } from './layout/shell/app-layout/app-layout.component';
 import { HomeComponent } from './pages/home/home.component';
-import { InventarioComponent } from './pages/inventario/inventario.component';
 
 export const routes: Routes = [
   {
@@ -248,8 +247,10 @@ export const routes: Routes = [
       },
       {
         path: 'inventario',
-        component: InventarioComponent,
-        title: 'Inventario | TalitaCumi',
+        canActivate: [permissionGuard],
+        data: { permission: 'inventario.ver' },
+        loadChildren: () =>
+          import('./pages/inventario/inventario.routes').then((m) => m.INVENTARIO_ROUTES),
       },
       {
         path: 'configuracion',

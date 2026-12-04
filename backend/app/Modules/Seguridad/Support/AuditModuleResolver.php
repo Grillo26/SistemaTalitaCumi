@@ -41,6 +41,8 @@ final class AuditModuleResolver
         'alerta_proximo_pago' => 'reportes',
         'reporte_vencimientos' => 'reportes',
         'reporte_analitica' => 'reportes',
+        'inventario_general' => 'inventario',
+        'inventario_categoria' => 'inventario',
         'inscripcion_sala' => 'inscripciones',
         'paquete_sesiones' => 'inscripciones',
         'atencion_entrevista' => 'inscripciones',
@@ -64,6 +66,7 @@ final class AuditModuleResolver
         'clinico' => 'Clínico',
         'pagos' => 'Pagos y caja',
         'reportes' => 'Reportes',
+        'inventario' => 'Inventario',
         'inscripciones' => 'Inscripciones',
         'agenda' => 'Agenda',
         'otros' => 'Otros',
@@ -101,6 +104,8 @@ final class AuditModuleResolver
         'alerta_proximo_pago' => 'Alerta de próximo pago',
         'reporte_vencimientos' => 'Reporte de vencimientos',
         'reporte_analitica' => 'Reporte analítico',
+        'inventario_general' => 'Artículo de inventario',
+        'inventario_categoria' => 'Categoría de inventario',
         'inscripcion_sala' => 'Inscripción a sala',
         'paquete_sesiones' => 'Paquete de sesiones',
         'atencion_entrevista' => 'Entrevista',
@@ -154,6 +159,8 @@ final class AuditModuleResolver
         'FALTO' => 'Faltó',
         'ATENDER' => 'Atención de alerta',
         'REVERTIR' => 'Reversión de atención',
+        'REGISTRAR_CONTEO' => 'Registro de conteo',
+        'BAJA' => 'Baja',
     ];
 
     public static function fromEntity(?string $entity): string

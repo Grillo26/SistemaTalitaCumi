@@ -669,16 +669,35 @@ erDiagram
     tutor ||--o{ alerta_proximo_pago_atencion : "contacta"
 ```
 
-### Inventario y ventas (preliminar)
+### Inventario y ventas
 
 ```mermaid
 erDiagram
+    inventario_categoria {
+        bigint id PK
+        varchar nombre
+        boolean activo
+        int version
+    }
     inventario_general {
         bigint id PK
         bigint sucursal_id FK
+        bigint categoria_id FK
         varchar nombre
-        varchar categoria
+        varchar unidad
         int cantidad
+        varchar estado
+        date ultimo_conteo
+        int version
+    }
+    inventario_conteo {
+        bigint id PK
+        bigint articulo_id FK
+        int cantidad
+        varchar estado
+        date fecha
+        text motivo
+        bigint usuario_id FK
     }
     material_didactico {
         bigint id PK
@@ -703,7 +722,9 @@ erDiagram
         numeric subtotal
     }
 
+    inventario_categoria ||--o{ inventario_general : "agrupa"
     sucursal ||--o{ inventario_general : "tiene"
+    inventario_general ||--o{ inventario_conteo : "historial"
     sucursal ||--o{ venta_material : "registra"
     paciente |o--o{ venta_material : "compra"
     venta_material ||--o{ venta_material_detalle : "contiene"
@@ -2194,24 +2215,57 @@ Timestamps: `created_at`, `updated_at`. Índices `(sucursal_id, atendida_en)`, `
 
 ---
 
-### Inventario y ventas (preliminar — refinar cuando se documente el módulo 10)
+### Inventario y ventas
 
-#### `inventario_general` — Inventario general
+#### `inventario_categoria` — Categorías del inventario general
 
-*Documento.* Conteo de limpieza e inmobiliario. No se vende.
+*Catálogo.* Agrupa los artículos de uso interno. No se elimina: se activa o desactiva.
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
-| `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
-| `nombre` | `varchar(200)` |  |  |  |
-| `categoria` | `varchar(50)` |  |  |  |
-| `cantidad` | `int` |  | `DEFAULT 0` |  |
-| `unidad` | `varchar(20)` | sí |  |  |
-| `notas` | `text` | sí |  |  |
-| `ultimo_conteo` | `date` | sí |  |  |
+| `nombre` | `varchar(100)` |  | `UNIQUE normalizado` | Sin duplicados por mayúsculas/espacios |
+| `descripcion` | `text` | sí |  |  |
+| `activo` | `boolean` |  | `DEFAULT true` |  |
+| `version` | `int` |  | `DEFAULT 1` | Concurrencia optimista |
 
 Timestamps: `created_at`, `updated_at`.
+
+#### `inventario_general` — Artículos del inventario general
+
+*Documento.* Solo conteo; no se vende ni se valora económicamente.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `sucursal_id` | `bigint` |  | `FK → sucursal ON DELETE RESTRICT` |  |
+| `categoria_id` | `bigint` |  | `FK → inventario_categoria ON DELETE RESTRICT` |  |
+| `nombre` | `varchar(200)` |  |  | Único por sucursal entre no dados de baja |
+| `descripcion` | `text` | sí |  |  |
+| `unidad` | `varchar(20)` | sí | `DEFAULT 'unidad'` |  |
+| `cantidad` | `int` |  | `DEFAULT 0`, `CHECK >= 0` | Conteo vigente |
+| `estado` | `varchar(20)` |  | `CHECK IN ('bueno','regular','danado','de_baja')` |  |
+| `ultimo_conteo` | `date` | sí |  |  |
+| `version` | `int` |  | `DEFAULT 1` | Concurrencia optimista |
+
+Timestamps: `created_at`, `updated_at`. Índice único parcial `(sucursal_id, lower(trim(nombre))) WHERE estado <> 'de_baja'`. Trigger `BEFORE DELETE` que impide borrar.
+
+#### `inventario_conteo` — Historial de conteos
+
+*Histórico.* Inmutable: no se actualiza ni se elimina.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `articulo_id` | `bigint` |  | `FK → inventario_general ON DELETE RESTRICT` |  |
+| `cantidad` | `int` |  | `CHECK >= 0` |  |
+| `estado` | `varchar(20)` |  | `CHECK IN (...)` | `de_baja` solo por la acción de baja |
+| `fecha` | `date` |  |  |  |
+| `observaciones` | `text` | sí |  |  |
+| `motivo` | `text` | sí |  | Obligatorio cuando `estado = 'de_baja'` |
+| `usuario_id` | `bigint` |  | `FK → users ON DELETE RESTRICT` |  |
+
+Timestamps: `created_at`, `updated_at`. Trigger `BEFORE UPDATE OR DELETE` que impide modificar el histórico.
 
 #### `material_didactico` — Materiales didácticos
 
