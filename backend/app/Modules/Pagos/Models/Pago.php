@@ -3,6 +3,7 @@
 namespace App\Modules\Pagos\Models;
 
 use App\Models\User;
+use App\Modules\Inventario\Models\VentaMaterial;
 use App\Modules\Organizacion\Models\Branch;
 use App\Modules\Pacientes\Models\Paciente;
 use App\Modules\Pacientes\Models\Tutor;
@@ -40,6 +41,7 @@ class Pago extends Model
         'paquete_sesiones_id',
         'atencion_entrevista_id',
         'atencion_diagnostico_id',
+        'venta_material_id',
         'entidad_referencia_snapshot',
         'monto_esperado_snapshot',
         'monto',
@@ -68,6 +70,7 @@ class Pago extends Model
             'paquete_sesiones_id' => 'integer',
             'atencion_entrevista_id' => 'integer',
             'atencion_diagnostico_id' => 'integer',
+            'venta_material_id' => 'integer',
             'monto_esperado_snapshot' => 'decimal:2',
             'monto' => 'decimal:2',
             'saldo_resultante' => 'decimal:2',
@@ -118,6 +121,11 @@ class Pago extends Model
     public function usuarioRegistro(): BelongsTo
     {
         return $this->belongsTo(User::class, 'usuario_registro_id');
+    }
+
+    public function ventaMaterial(): BelongsTo
+    {
+        return $this->belongsTo(VentaMaterial::class, 'venta_material_id');
     }
 
     public function scopeVigentes(Builder $query): Builder

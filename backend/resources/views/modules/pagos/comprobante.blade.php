@@ -16,6 +16,10 @@
         .datos { width: 100%; border-collapse: collapse; margin-top: 9px; }
         .datos td { padding: 3px 4px; vertical-align: top; }
         .datos .label { color: #6b7280; width: 24%; }
+        .items { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        .items th { background: #f3f4f6; border: 1px solid #e5e7eb; padding: 3px 4px; text-align: left; font-size: 7.5pt; }
+        .items td { border: 1px solid #e5e7eb; padding: 3px 4px; vertical-align: top; }
+        .num { text-align: right; white-space: nowrap; }
         .destacado { font-size: 11pt; font-weight: bold; }
         .caja { border: 1px solid #d1d5db; padding: 6px; margin-top: 8px; }
         .marca { border: 2px solid #b91c1c; color: #b91c1c; font-weight: bold; text-align: center; padding: 4px; margin: 6px 0; font-size: 11pt; letter-spacing: 1px; }
@@ -76,6 +80,12 @@
             <td class="label">Tutor</td>
             <td>{{ $c->tutorNombre }}</td>
         </tr>
+        @if($c->comprador)
+            <tr>
+                <td class="label">Comprador</td>
+                <td colspan="3">{{ $c->comprador }}</td>
+            </tr>
+        @endif
         <tr>
             <td class="label">Concepto</td>
             <td colspan="3">{{ $c->concepto }}</td>
@@ -105,6 +115,29 @@
             </tr>
         @endif
     </table>
+
+    @if(!empty($c->items))
+        <table class="items">
+            <thead>
+            <tr>
+                <th>Material</th>
+                <th class="num">Cantidad</th>
+                <th class="num">Precio unitario</th>
+                <th class="num">Subtotal</th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach($c->items as $item)
+                <tr>
+                    <td>{{ $item['nombre'] ?? '' }}</td>
+                    <td class="num">{{ (int) ($item['cantidad'] ?? 0) }}</td>
+                    <td class="num">{{ $item['precio_texto'] ?? $item['precio_unitario'] ?? '' }}</td>
+                    <td class="num">{{ $item['subtotal_texto'] ?? $item['subtotal'] ?? '' }}</td>
+                </tr>
+            @endforeach
+            </tbody>
+        </table>
+    @endif
 
     @if($vm->tipo->value === 'anulacion' && $c->anulacion !== null)
         <div class="caja">

@@ -248,7 +248,7 @@ export const routes: Routes = [
       {
         path: 'inventario',
         canActivate: [permissionGuard],
-        data: { permission: 'inventario.ver' },
+        data: { permissions: ['inventario.ver', 'material.ver', 'venta.ver'] },
         loadChildren: () =>
           import('./pages/inventario/inventario.routes').then((m) => m.INVENTARIO_ROUTES),
       },

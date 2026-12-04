@@ -48,7 +48,7 @@ final class EmitirComprobanteAnulacionAction
         }
 
         $original = Comprobante::query()
-            ->where('tipo', TipoComprobante::PAGO->value)
+            ->whereIn('tipo', [TipoComprobante::PAGO->value, TipoComprobante::VENTA->value])
             ->where('pago_id', $pago->id)
             ->first();
 

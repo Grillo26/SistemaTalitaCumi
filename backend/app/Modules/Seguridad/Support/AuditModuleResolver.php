@@ -43,6 +43,9 @@ final class AuditModuleResolver
         'reporte_analitica' => 'reportes',
         'inventario_general' => 'inventario',
         'inventario_categoria' => 'inventario',
+        'material_didactico' => 'inventario',
+        'material_categoria' => 'inventario',
+        'venta_material' => 'inventario',
         'inscripcion_sala' => 'inscripciones',
         'paquete_sesiones' => 'inscripciones',
         'atencion_entrevista' => 'inscripciones',
@@ -106,6 +109,9 @@ final class AuditModuleResolver
         'reporte_analitica' => 'Reporte analítico',
         'inventario_general' => 'Artículo de inventario',
         'inventario_categoria' => 'Categoría de inventario',
+        'material_didactico' => 'Material didáctico',
+        'material_categoria' => 'Categoría de material',
+        'venta_material' => 'Venta de materiales',
         'inscripcion_sala' => 'Inscripción a sala',
         'paquete_sesiones' => 'Paquete de sesiones',
         'atencion_entrevista' => 'Entrevista',
@@ -161,6 +167,10 @@ final class AuditModuleResolver
         'REVERTIR' => 'Reversión de atención',
         'REGISTRAR_CONTEO' => 'Registro de conteo',
         'BAJA' => 'Baja',
+        'CAMBIAR_PRECIO' => 'Cambio de precio',
+        'AJUSTAR_STOCK' => 'Ajuste de stock',
+        'REGISTRAR' => 'Registro de venta',
+        'ANULAR' => 'Anulación',
     ];
 
     public static function fromEntity(?string $entity): string

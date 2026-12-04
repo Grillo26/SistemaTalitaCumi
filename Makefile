@@ -50,7 +50,7 @@ lint-all:
 
 ## Verificar tipos del frontend Angular
 typecheck:
-	$(COMPOSE) exec -T frontend npx tsc --noEmit -p tsconfig.app.json
+	$(COMPOSE) exec -T -e NODE_OPTIONS=--max-old-space-size=4096 frontend npx tsc --noEmit -p tsconfig.app.json
 
 ## Shell dentro del backend (como el UID/GID del host)
 shell-backend:

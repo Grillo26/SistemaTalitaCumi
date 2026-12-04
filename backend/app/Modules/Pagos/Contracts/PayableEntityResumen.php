@@ -26,6 +26,8 @@ final readonly class PayableEntityResumen
         public ?int $tutorSugeridoId,
         public ?string $tutorSugeridoNombre,
         public ?string $periodo = null,
+        public array $items = [],
+        public ?string $comprador = null,
     ) {}
 
     /**
@@ -48,6 +50,8 @@ final readonly class PayableEntityResumen
             'tutor_sugerido_id' => $this->tutorSugeridoId,
             'tutor_sugerido_nombre' => $this->tutorSugeridoNombre,
             'periodo' => $this->periodo,
+            'items' => $this->items,
+            'comprador' => $this->comprador,
         ];
     }
 }

@@ -41,6 +41,8 @@ final readonly class ComprobanteContenido
         public ?array $anulacion = null,
         public ?array $original = null,
         public ?string $referenciaPago = null,
+        public array $items = [],
+        public ?string $comprador = null,
     ) {}
 
     /**
@@ -72,6 +74,10 @@ final readonly class ComprobanteContenido
             original: isset($data['original']) && is_array($data['original']) ? $data['original'] : null,
             referenciaPago: isset($data['medio']['referencia']) && $data['medio']['referencia'] !== ''
                 ? (string) $data['medio']['referencia']
+                : null,
+            items: isset($data['items']) && is_array($data['items']) ? $data['items'] : [],
+            comprador: isset($data['comprador']) && $data['comprador'] !== ''
+                ? (string) $data['comprador']
                 : null,
         );
     }
@@ -106,6 +112,8 @@ final readonly class ComprobanteContenido
             'logo' => $this->logo,
             'anulacion' => $this->anulacion,
             'original' => $this->original,
+            'items' => $this->items,
+            'comprador' => $this->comprador,
         ];
     }
 }

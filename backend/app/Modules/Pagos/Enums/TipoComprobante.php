@@ -8,12 +8,14 @@ namespace App\Modules\Pagos\Enums;
 enum TipoComprobante: string
 {
     case PAGO = 'pago';
+    case VENTA = 'venta';
     case ANULACION = 'anulacion';
 
     public function label(): string
     {
         return match ($this) {
             self::PAGO => 'Comprobante de pago',
+            self::VENTA => 'Comprobante de venta',
             self::ANULACION => 'Comprobante de anulación',
         };
     }

@@ -90,7 +90,7 @@ final class AnulacionListadoTest extends AnulacionTestCase
         $opciones = $this->getJson('/api/pagos/anulaciones/opciones')
             ->assertOk()
             ->assertJsonCount(1, 'data.sucursales')
-            ->assertJsonCount(6, 'data.motivos');
+            ->assertJsonCount(7, 'data.motivos');
 
         $this->assertSame($escenario['branch']->id, $opciones->json('data.sucursales.0.id'));
         $this->assertNotSame($branchB->id, $opciones->json('data.sucursales.0.id'));
