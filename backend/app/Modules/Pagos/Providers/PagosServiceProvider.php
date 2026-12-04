@@ -2,6 +2,8 @@
 
 namespace App\Modules\Pagos\Providers;
 
+use App\Modules\Pagos\Contracts\Analitica\AnaliticaIngresosContract;
+use App\Modules\Pagos\Contracts\Analitica\EloquentAnaliticaIngresos;
 use App\Modules\Pagos\Contracts\Anulaciones\AnulacionesReporteContract;
 use App\Modules\Pagos\Contracts\Anulaciones\AnulacionReportePdfRendererContract;
 use App\Modules\Pagos\Contracts\Anulaciones\EloquentAnulacionesReporte;
@@ -17,6 +19,8 @@ use App\Modules\Pagos\Contracts\Comprobantes\ComprobanteDisponible;
 use App\Modules\Pagos\Contracts\Comprobantes\ComprobanteRendererContract;
 use App\Modules\Pagos\Contracts\Comprobantes\UnavailableComprobanteRenderer;
 use App\Modules\Pagos\Contracts\EloquentPagosDelDia;
+use App\Modules\Pagos\Contracts\Ingresos\EloquentIngresosReporte;
+use App\Modules\Pagos\Contracts\Ingresos\IngresosReporteContract;
 use App\Modules\Pagos\Contracts\PagosDelDiaContract;
 use App\Modules\Pagos\Contracts\PayableEntityContract;
 use App\Modules\Pagos\Contracts\PlanCuotas\CuotasAlertaContract;
@@ -66,6 +70,8 @@ final class PagosServiceProvider extends ServiceProvider
         $this->app->bind(PayableEntityContract::class, StubPayableEntityContract::class);
         $this->app->bind(VentaMaterialAnulacionContract::class, StubVentaMaterialAnulacionContract::class);
         $this->app->bind(AnulacionesReporteContract::class, EloquentAnulacionesReporte::class);
+        $this->app->bind(IngresosReporteContract::class, EloquentIngresosReporte::class);
+        $this->app->bind(AnaliticaIngresosContract::class, EloquentAnaliticaIngresos::class);
         $this->app->bind(AnulacionReportePdfRendererContract::class, UnavailableAnulacionReportePdfRenderer::class);
         $this->app->bind(CuotasAlertaContract::class, EloquentCuotasAlerta::class);
 

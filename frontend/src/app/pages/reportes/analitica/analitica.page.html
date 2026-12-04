@@ -1,0 +1,435 @@
+<div class="space-y-5 sm:space-y-6">
+  <app-page-breadcrumb pageTitle="Reportes por servicio, profesional y sucursal" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">
+        Reportes por servicio, profesional y sucursal
+      </h1>
+      <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
+        Ingresos, inscripciones y actividad operativa para evaluar demanda, carga de trabajo y
+        desempeño por sucursal. No incluye datos clínicos ni resultados de evaluaciones.
+      </p>
+    </div>
+    @if (abilities().exportar) {
+      <div class="flex flex-wrap gap-2">
+        @if (abilities().pdf) {
+          <button
+            app-button
+            variant="outline"
+            type="button"
+            [disabled]="exporting() !== null"
+            (click)="exportar('pdf')"
+          >
+            {{ exporting() === 'pdf' ? 'Generando PDF…' : 'Exportar PDF' }}
+          </button>
+        }
+        <button
+          app-button
+          variant="outline"
+          type="button"
+          [disabled]="exporting() !== null"
+          (click)="exportar('excel')"
+        >
+          {{ exporting() === 'excel' ? 'Generando Excel…' : 'Exportar Excel (CSV)' }}
+        </button>
+      </div>
+    }
+  </div>
+
+  <div class="flex flex-wrap gap-2" role="tablist" aria-label="Dimensión del reporte">
+    @for (opcion of agrupacionOptions; track opcion.value) {
+      <button
+        app-button
+        type="button"
+        [variant]="tab() === opcion.value ? 'primary' : 'outline'"
+        (click)="setTab(opcion.value)"
+      >
+        {{ opcion.label }}
+      </button>
+    }
+  </div>
+
+  @if (error(); as message) {
+    <app-alert variant="error" title="No se pudo cargar el reporte" [message]="message" />
+  }
+
+  <app-component-card title="Filtros">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Sucursal</label
+        >
+        <app-select-field
+          [options]="branches()"
+          [value]="filters.sucursal_id"
+          ariaLabel="Filtrar por sucursal"
+          (valueChange)="onSucursalChange($event)"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Servicio</label
+        >
+        <app-select-field
+          [options]="serviceOptions()"
+          [value]="filters.servicio_id"
+          ariaLabel="Filtrar por servicio"
+          (valueChange)="filters.servicio_id = $event"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Profesional</label
+        >
+        <app-select-field
+          [options]="professionalOptions()"
+          [value]="filters.profesional_id"
+          ariaLabel="Filtrar por profesional"
+          (valueChange)="filters.profesional_id = $event"
+        />
+      </div>
+      <div class="flex items-end">
+        <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <input
+            type="checkbox"
+            class="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+            [(ngModel)]="filters.comparar"
+          />
+          Comparar con período anterior
+        </label>
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Período desde</label
+        >
+        <app-inscripcion-date-input
+          ariaLabel="Período desde"
+          [(ngModel)]="filters.periodo_desde"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Período hasta</label
+        >
+        <app-inscripcion-date-input
+          ariaLabel="Período hasta"
+          [(ngModel)]="filters.periodo_hasta"
+        />
+      </div>
+      @if (filters.comparar) {
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Comparar desde</label
+          >
+          <app-inscripcion-date-input
+            ariaLabel="Período anterior desde"
+            [(ngModel)]="filters.comparar_desde"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >Comparar hasta</label
+          >
+          <app-inscripcion-date-input
+            ariaLabel="Período anterior hasta"
+            [(ngModel)]="filters.comparar_hasta"
+          />
+        </div>
+      }
+      <div class="flex items-end gap-2 lg:col-span-4">
+        <button app-button type="button" (click)="aplicarFiltros()">Aplicar</button>
+        <button app-button variant="outline" type="button" (click)="limpiarFiltros()">
+          Limpiar
+        </button>
+      </div>
+    </div>
+
+    @if (rangoInvalido()) {
+      <p class="mt-3 text-sm text-error-500">El período ingresado no es válido.</p>
+    }
+
+    <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+      Ventana máxima: {{ options().max_rango_dias }} días. Los ingresos se calculan con el mismo
+      criterio que el reporte de ingresos: brutos por fecha de pago y anulaciones por fecha de
+      anulación.
+    </p>
+  </app-component-card>
+
+  <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+      <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        Ingresos netos
+      </p>
+      <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">
+        {{ formatBs(resumen().ingresos_netos) }}
+      </p>
+      @if (comparacionResumen()?.anterior; as anterior) {
+        <p class="text-xs text-gray-500 dark:text-gray-400">
+          Anterior {{ formatBs(anterior.ingresos_netos) }} ·
+          <span [class]="claseVariacionResumen('ingresos_netos')">
+            {{ valorVariacionResumen('ingresos_netos') }}
+          </span>
+        </p>
+      }
+    </div>
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+      <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        Anulaciones
+      </p>
+      <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">
+        {{ formatBs(resumen().anulaciones) }}
+      </p>
+    </div>
+    @if (!esProfesional()) {
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+          Inscripciones
+        </p>
+        <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">
+          {{ formatEntero(resumen().inscripciones) }}
+        </p>
+      </div>
+    }
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+      <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        Sesiones atendidas
+      </p>
+      <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">
+        {{ formatEntero(resumen().sesiones_atendidas) }}
+      </p>
+      <p class="text-xs text-gray-500 dark:text-gray-400">
+        {{ formatEntero(resumen().sesiones_programadas) }} programadas
+      </p>
+    </div>
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+      <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        Asistencia
+      </p>
+      <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">
+        {{ formatPorcentaje(resumen().porcentaje_asistencia) }}
+      </p>
+      <p class="text-xs text-gray-500 dark:text-gray-400">
+        {{ formatEntero(resumen().sesiones_faltadas) }} faltadas
+      </p>
+    </div>
+  </div>
+
+  <app-component-card title="Evolución de la métrica">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Métrica</label>
+        <app-select-field
+          [options]="metricaOptions"
+          [value]="chartMetric()"
+          ariaLabel="Métrica del gráfico"
+          triggerClass="min-w-48"
+          (valueChange)="onMetricaChange($event)"
+        />
+      </div>
+      <p class="text-xs text-gray-500 dark:text-gray-400">
+        Comparación visual del período actual por {{ tituloDimension().toLowerCase() }}.
+      </p>
+    </div>
+    <app-analitica-bar-chart
+      [categories]="chartLabels()"
+      [values]="chartValues()"
+      [metricLabel]="metricaLabel()"
+      [currency]="chartCurrency()"
+    />
+  </app-component-card>
+
+  <app-component-card [title]="'Detalle por ' + tituloDimension().toLowerCase()">
+    @if (loading()) {
+      <p class="py-10 text-center text-sm text-gray-500 dark:text-gray-400">Cargando reporte…</p>
+    } @else if (rows().length === 0) {
+      <div class="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center dark:border-gray-700">
+        <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
+          Sin datos para los filtros seleccionados
+        </p>
+        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          Ajustá el período, la sucursal o los filtros de servicio y profesional.
+        </p>
+      </div>
+    } @else {
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead
+            app-table-header
+            class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+          >
+            <tr app-table-row>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                {{ tituloDimension() }}
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Brutos
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Anulaciones
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Netos
+              </th>
+              @if (!esProfesional()) {
+                <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Inscripciones
+                </th>
+              }
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Programadas
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Atendidas
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Faltadas
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Canceladas
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                % asistencia
+              </th>
+              @if (filters.comparar) {
+                <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Neto anterior
+                </th>
+                <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Var. neta
+                </th>
+                <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                  Var. %
+                </th>
+              }
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Acciones
+              </th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (fila of rows(); track fila.clave) {
+              <tr app-table-row>
+                <td app-table-cell class="px-4 py-4 text-sm font-medium text-gray-800 dark:text-white/90">
+                  {{ fila.etiqueta }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatBs(fila.ingresos_brutos) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatBs(fila.anulaciones) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm font-semibold text-gray-800 dark:text-white/90">
+                  {{ formatBs(fila.ingresos_netos) }}
+                </td>
+                @if (!esProfesional()) {
+                  <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                    {{ formatEntero(fila.inscripciones) }}
+                  </td>
+                }
+                <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatEntero(fila.sesiones_programadas) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatEntero(fila.sesiones_atendidas) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatEntero(fila.sesiones_faltadas) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatEntero(fila.sesiones_canceladas) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatPorcentaje(fila.porcentaje_asistencia) }}
+                </td>
+                @if (filters.comparar) {
+                  <td app-table-cell class="px-4 py-4 text-end text-sm text-gray-700 dark:text-gray-300">
+                    {{ formatBs(fila.comparacion?.anterior?.ingresos_netos ?? '0.00') }}
+                  </td>
+                  <td app-table-cell class="px-4 py-4 text-end text-sm {{ claseVariacion(fila) }}">
+                    {{ valorVariacion(fila) }}
+                  </td>
+                  <td app-table-cell class="px-4 py-4 text-end text-sm {{ claseVariacion(fila) }}">
+                    {{ porcentajeVariacion(fila) }}
+                  </td>
+                }
+                <td app-table-cell class="px-4 py-4 text-end text-sm">
+                  <button app-button variant="outline" size="xs" type="button" (click)="abrirDesglose(fila)">
+                    Ver desglose
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (esProfesional()) {
+        <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          Los ingresos por profesional solo incluyen paquetes con profesional asignado; el resto se
+          agrupa como “Sin profesional”.
+        </p>
+      }
+    }
+  </app-component-card>
+</div>
+
+<app-modal
+  [open]="detalleOpen()"
+  [title]="detalleTitle()"
+  subtitle="Desglose del período seleccionado"
+  size="lg"
+  (closed)="cerrarDesglose()"
+>
+  <div modal-body class="space-y-4">
+    @if (detalleLoading()) {
+      <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Cargando desglose…</p>
+    } @else if (detalleError(); as message) {
+      <app-alert variant="error" title="No se pudo cargar el desglose" [message]="message" />
+    } @else if (detalleRows().length === 0) {
+      <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+        Sin datos para el desglose.
+      </p>
+    } @else {
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead app-table-header class="bg-gray-50 dark:bg-gray-900">
+            <tr app-table-row>
+              <th app-table-cell class="px-3 py-2 text-start text-xs text-gray-500">
+                {{ detalleAgrupacion() === 'sucursal' ? 'Sucursal' : 'Servicio' }}
+              </th>
+              <th app-table-cell class="px-3 py-2 text-end text-xs text-gray-500">Neto</th>
+              <th app-table-cell class="px-3 py-2 text-end text-xs text-gray-500">Inscripciones</th>
+              <th app-table-cell class="px-3 py-2 text-end text-xs text-gray-500">Atendidas</th>
+              <th app-table-cell class="px-3 py-2 text-end text-xs text-gray-500">Faltadas</th>
+              <th app-table-cell class="px-3 py-2 text-end text-xs text-gray-500">%</th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (fila of detalleRows(); track fila.clave) {
+              <tr app-table-row>
+                <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                  {{ fila.etiqueta }}
+                </td>
+                <td app-table-cell class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatBs(fila.ingresos_netos) }}
+                </td>
+                <td app-table-cell class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatEntero(fila.inscripciones) }}
+                </td>
+                <td app-table-cell class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatEntero(fila.sesiones_atendidas) }}
+                </td>
+                <td app-table-cell class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatEntero(fila.sesiones_faltadas) }}
+                </td>
+                <td app-table-cell class="px-3 py-3 text-end text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatPorcentaje(fila.porcentaje_asistencia) }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+</app-modal>

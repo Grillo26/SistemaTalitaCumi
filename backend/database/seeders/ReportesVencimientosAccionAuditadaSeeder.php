@@ -1,0 +1,42 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Modules\Reportes\Support\ReportesModule;
+use App\Modules\Seguridad\Models\AccionAuditada;
+use Illuminate\Database\Seeder;
+
+/**
+ * Acciones auditadas del reporte de vencimientos (09.3/RF-014).
+ */
+final class ReportesVencimientosAccionAuditadaSeeder extends Seeder
+{
+    public function run(): void
+    {
+        foreach ([
+            [
+                'accion' => 'CONSULTAR',
+                'critico' => false,
+                'descripcion' => 'Consulta del reporte de vencimientos',
+            ],
+            [
+                'accion' => 'EXPORTAR',
+                'critico' => true,
+                'descripcion' => 'Exportación del reporte de vencimientos',
+            ],
+        ] as $item) {
+            AccionAuditada::query()->firstOrCreate(
+                [
+                    'modulo' => ReportesModule::AUDIT_MODULE,
+                    'entidad' => ReportesModule::ENTITY_VENCIMIENTOS,
+                    'accion' => $item['accion'],
+                ],
+                [
+                    'critico' => $item['critico'],
+                    'activo' => true,
+                    'descripcion' => $item['descripcion'],
+                ],
+            );
+        }
+    }
+}

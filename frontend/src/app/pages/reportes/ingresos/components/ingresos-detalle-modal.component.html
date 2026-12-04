@@ -1,0 +1,174 @@
+<app-modal
+  [open]="open"
+  title="Detalle de pagos"
+  subtitle="Pagos que componen el reporte en el período seleccionado."
+  size="xl"
+  (closed)="cerrar()"
+>
+  <div modal-body class="space-y-4">
+    @if (error(); as message) {
+      <app-alert variant="error" title="No se pudo cargar el detalle" [message]="message" />
+    }
+
+    <div class="grid gap-3 sm:grid-cols-3">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Concepto</label
+        >
+        <app-select-field
+          [options]="conceptoOptions"
+          [value]="concepto()"
+          ariaLabel="Filtrar por concepto"
+          (valueChange)="cambiarConcepto($event)"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Medio</label
+        >
+        <app-select-field
+          [options]="medioOptions()"
+          [value]="medio()"
+          ariaLabel="Filtrar por medio de pago"
+          (valueChange)="cambiarMedio($event)"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Estado</label
+        >
+        <app-select-field
+          [options]="estadoOptions"
+          [value]="estado()"
+          ariaLabel="Filtrar por estado"
+          (valueChange)="cambiarEstado($event)"
+        />
+      </div>
+    </div>
+
+    <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+      <table app-table class="min-w-full">
+        <thead
+          app-table-header
+          class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+        >
+          <tr app-table-row>
+            <th
+              app-table-cell
+              class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Número
+            </th>
+            <th
+              app-table-cell
+              class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Fecha
+            </th>
+            <th
+              app-table-cell
+              class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Paciente
+            </th>
+            <th
+              app-table-cell
+              class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Concepto
+            </th>
+            <th
+              app-table-cell
+              class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Referencia
+            </th>
+            <th
+              app-table-cell
+              class="px-3 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Monto
+            </th>
+            <th
+              app-table-cell
+              class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Medio
+            </th>
+            <th
+              app-table-cell
+              class="px-3 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400"
+            >
+              Estado
+            </th>
+          </tr>
+        </thead>
+        <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+          @for (row of rows(); track row.id) {
+            <tr app-table-row>
+              <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                {{ row.numero_comprobante || row.numero_correlativo }}
+              </td>
+              <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                {{ formatFecha(row.fecha_pago) }}
+              </td>
+              <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                <div class="font-medium">{{ row.paciente_nombre }}</div>
+                <div class="text-xs text-gray-500 dark:text-gray-400">{{ row.tutor_nombre }}</div>
+              </td>
+              <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                {{ row.concepto_label }}
+              </td>
+              <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                {{ row.entidad_referencia || '—' }}
+              </td>
+              <td
+                app-table-cell
+                class="px-3 py-3 text-end text-sm font-medium text-gray-800 dark:text-white/90"
+              >
+                {{ formatBs(row.monto) }}
+              </td>
+              <td app-table-cell class="px-3 py-3 text-sm text-gray-700 dark:text-gray-300">
+                {{ medioLabel(row.medio_pago) }}
+                @if (row.referencia_pago) {
+                  <div class="text-xs text-gray-500 dark:text-gray-400">
+                    {{ row.referencia_pago }}
+                  </div>
+                }
+              </td>
+              <td app-table-cell class="px-3 py-3 text-sm">
+                <app-badge [color]="estadoColor(row.estado)" variant="light" size="sm">
+                  {{ row.estado_label }}
+                </app-badge>
+              </td>
+            </tr>
+          } @empty {
+            <tr app-table-row>
+              <td
+                app-table-cell
+                colspan="8"
+                class="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400"
+              >
+                {{ loading() ? 'Cargando pagos…' : 'No hay pagos con esos filtros.' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div
+      class="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-500 dark:text-gray-400"
+    >
+      <span>{{ total() }} pagos en el período</span>
+      @if (lastPage() > 1) {
+        <app-pagination
+          [currentPage]="page()"
+          [totalPages]="lastPage()"
+          variant="text-icon"
+          (pageChange)="cambiarPagina($event)"
+        />
+      }
+    </div>
+  </div>
+</app-modal>

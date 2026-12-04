@@ -35,6 +35,31 @@ final class EloquentTutorDirectory implements TutorDirectoryContract
         return $this->toResumen($tutor, false, $tutor->parentescoCatalogo);
     }
 
+    /**
+     * @param  list<int>  $tutorIds
+     * @return array<int, TutorResumen>
+     */
+    public function resumenes(array $tutorIds): array
+    {
+        $ids = array_values(array_unique(array_filter(
+            $tutorIds,
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($ids === []) {
+            return [];
+        }
+
+        return Tutor::query()
+            ->with('parentescoCatalogo')
+            ->whereIn('id', $ids)
+            ->get()
+            ->mapWithKeys(fn (Tutor $tutor): array => [
+                (int) $tutor->id => $this->toResumen($tutor, false, $tutor->parentescoCatalogo),
+            ])
+            ->all();
+    }
+
     public function tutoresDePaciente(int $pacienteId): array
     {
         return PacienteTutor::query()

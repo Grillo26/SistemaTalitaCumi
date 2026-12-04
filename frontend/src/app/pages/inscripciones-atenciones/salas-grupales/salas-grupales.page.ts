@@ -1,6 +1,6 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, of, switchMap } from 'rxjs';
 import { AuthService } from '../../../core/services/auth.service';
@@ -89,6 +89,7 @@ export class SalasGrupalesPageComponent implements OnInit {
   private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -287,6 +288,7 @@ export class SalasGrupalesPageComponent implements OnInit {
 
     this.loadOptions();
     this.load();
+    this.abrirEntidadDesdeReporte();
   }
 
   loadOptions(): void {
@@ -704,6 +706,21 @@ export class SalasGrupalesPageComponent implements OnInit {
         },
         error: (error: InscripcionApiError) => this.handleFormError(error),
       });
+  }
+
+  private abrirEntidadDesdeReporte(): void {
+    const id = Number(this.route.snapshot.queryParamMap.get('entidad'));
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return;
+    }
+
+    this.openFicha(id);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {},
+      replaceUrl: true,
+    });
   }
 
   openFicha(id: number): void {

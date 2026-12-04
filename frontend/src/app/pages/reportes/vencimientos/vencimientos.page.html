@@ -1,0 +1,348 @@
+<div class="space-y-5 sm:space-y-6">
+  <app-page-breadcrumb pageTitle="Inscripciones vencidas y por vencer" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">
+        Inscripciones vencidas y por vencer
+      </h1>
+      <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
+        Panorama de continuidad por sucursal, área, servicio y profesional. Los vencidos
+        renovados y no renovados se distinguen para planificar el seguimiento.
+      </p>
+    </div>
+    @if (abilities().exportar) {
+      <div class="flex flex-wrap gap-2">
+        @if (abilities().pdf) {
+          <button
+            app-button
+            variant="outline"
+            type="button"
+            [disabled]="exporting() !== null"
+            (click)="exportar('pdf')"
+          >
+            {{ exporting() === 'pdf' ? 'Generando PDF…' : 'Exportar PDF' }}
+          </button>
+        }
+        <button
+          app-button
+          variant="outline"
+          type="button"
+          [disabled]="exporting() !== null"
+          (click)="exportar('excel')"
+        >
+          {{ exporting() === 'excel' ? 'Generando Excel…' : 'Exportar Excel (CSV)' }}
+        </button>
+      </div>
+    }
+  </div>
+
+  @if (error(); as message) {
+    <app-alert variant="error" title="No se pudo cargar el reporte" [message]="message" />
+  }
+
+  <app-component-card title="Filtros">
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Sucursal</label
+        >
+        <app-select-field
+          [options]="branches()"
+          [value]="filters.sucursal_id"
+          ariaLabel="Filtrar por sucursal"
+          (valueChange)="onSucursalChange($event)"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Tipo de entidad</label
+        >
+        <app-select-field
+          [options]="disponibleTipoOptions()"
+          [value]="filters.tipo_entidad"
+          ariaLabel="Filtrar por tipo de entidad"
+          (valueChange)="filters.tipo_entidad = $event"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Estado</label
+        >
+        <app-select-field
+          [options]="estadoOptions"
+          [value]="filters.estado"
+          ariaLabel="Filtrar por estado"
+          (valueChange)="filters.estado = $event"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Renovación</label
+        >
+        <app-select-field
+          [options]="renovacionOptions"
+          [value]="filters.renovacion"
+          ariaLabel="Filtrar por renovación"
+          (valueChange)="filters.renovacion = $event"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Área</label
+        >
+        <app-select-field
+          [options]="areaOptions()"
+          [value]="filters.area_id"
+          ariaLabel="Filtrar por área"
+          (valueChange)="onAreaChange($event)"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Servicio</label
+        >
+        <app-select-field
+          [options]="serviceOptions()"
+          [value]="filters.servicio_id"
+          ariaLabel="Filtrar por servicio"
+          (valueChange)="filters.servicio_id = $event"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Profesional</label
+        >
+        <app-select-field
+          [options]="professionalOptions()"
+          [value]="filters.profesional_id"
+          ariaLabel="Filtrar por profesional"
+          (valueChange)="filters.profesional_id = $event"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Buscar</label
+        >
+        <input
+          app-input
+          type="search"
+          placeholder="Paciente, tutor o código"
+          [(ngModel)]="filters.search"
+          (keyup.enter)="aplicarFiltros()"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Vence desde</label
+        >
+        <app-inscripcion-date-input
+          ariaLabel="Fecha de vencimiento desde"
+          [(ngModel)]="filters.periodo_desde"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+          >Vence hasta</label
+        >
+        <app-inscripcion-date-input
+          ariaLabel="Fecha de vencimiento hasta"
+          [(ngModel)]="filters.periodo_hasta"
+        />
+      </div>
+      <div class="flex items-end">
+        <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <input
+            type="checkbox"
+            class="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+            [(ngModel)]="filters.incluir_retiradas"
+          />
+          Incluir retiradas
+        </label>
+      </div>
+      <div class="flex items-end gap-2">
+        <button app-button type="button" (click)="aplicarFiltros()">Aplicar</button>
+        <button app-button variant="outline" type="button" (click)="limpiarFiltros()">
+          Limpiar
+        </button>
+      </div>
+    </div>
+
+    @if (rangoInvalido()) {
+      <p class="mt-3 text-sm text-error-500">La fecha “hasta” no puede ser anterior a “desde”.</p>
+    }
+
+    <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+      Ventana de vencimiento: {{ options().ventana_dias }} días. Se configura en Vigencias y
+      renovaciones. Los resultados se ordenan por fecha de vencimiento ascendente.
+    </p>
+  </app-component-card>
+
+  <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="rounded-2xl border border-red-100 bg-red-50/60 p-4 dark:border-red-500/20 dark:bg-red-500/10">
+      <p class="text-xs font-medium uppercase tracking-wide text-red-600 dark:text-red-400">
+        Vencidas
+      </p>
+      <p class="mt-1 text-2xl font-semibold text-red-700 dark:text-red-300">
+        {{ resumen().vencidas }}
+      </p>
+      <p class="text-xs text-red-600/80 dark:text-red-300/80">
+        {{ resumen().vencidas_renovadas }} renovadas · {{ resumen().vencidas_no_renovadas }} no
+        renovadas
+      </p>
+    </div>
+    <div class="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 dark:border-emerald-500/20 dark:bg-emerald-500/10">
+      <p class="text-xs font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+        Renovadas
+      </p>
+      <p class="mt-1 text-2xl font-semibold text-emerald-800 dark:text-emerald-300">
+        {{ resumen().vencidas_renovadas }}
+      </p>
+      <p class="text-xs text-emerald-700/80 dark:text-emerald-300/80">
+        Vencidas con entidad sucesora
+      </p>
+    </div>
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+      <p class="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        No renovadas
+      </p>
+      <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">
+        {{ resumen().vencidas_no_renovadas }}
+      </p>
+      <p class="text-xs text-gray-500 dark:text-gray-400">Requieren seguimiento</p>
+    </div>
+    <div class="rounded-2xl border border-amber-100 bg-amber-50/60 p-4 dark:border-amber-500/20 dark:bg-amber-500/10">
+      <p class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">
+        Por vencer
+      </p>
+      <p class="mt-1 text-2xl font-semibold text-amber-800 dark:text-amber-300">
+        {{ resumen().por_vencer }}
+      </p>
+      <p class="text-xs text-amber-700/80 dark:text-amber-300/80">Dentro de la ventana</p>
+    </div>
+  </div>
+
+  <app-component-card title="Detalle del reporte">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500 dark:text-gray-400">
+      <span>{{ total() }} resultados · página {{ page() }} de {{ lastPage() }}</span>
+      <span>Resumen sobre los filtros de catálogo y período</span>
+    </div>
+
+    @if (loading()) {
+      <p class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Cargando reporte…</p>
+    } @else if (rows().length === 0) {
+      <div class="rounded-xl border border-dashed border-gray-300 px-6 py-10 text-center dark:border-gray-700">
+        <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
+          Sin resultados para los filtros aplicados
+        </p>
+        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          Ampliá el período o revisá la sucursal, el área o el servicio seleccionado.
+        </p>
+      </div>
+    } @else {
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead
+            app-table-header
+            class="border-b border-gray-100 bg-gray-50 dark:border-gray-800 dark:bg-gray-900"
+          >
+            <tr app-table-row>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                Paciente / tutor
+              </th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                Sucursal / tipo
+              </th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                Área / servicio
+              </th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                Sala / profesional
+              </th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                Período
+              </th>
+              <th app-table-cell class="px-4 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400">
+                Estado
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Monto
+              </th>
+              <th app-table-cell class="px-4 py-3 text-end text-xs font-medium text-gray-500 dark:text-gray-400">
+                Acciones
+              </th>
+            </tr>
+          </thead>
+          <tbody app-table-body class="divide-y divide-gray-100 dark:divide-gray-800">
+            @for (row of rows(); track row.tipo_entidad + '-' + row.entidad_id) {
+              <tr app-table-row>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  <span class="font-medium text-gray-800 dark:text-white/90">
+                    {{ row.paciente.nombre_completo }}
+                  </span>
+                  @if (row.paciente.codigo) {
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ row.paciente.codigo }}</span>
+                  }
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">{{ row.tutor.nombre_completo }}</span>
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  <span>{{ row.sucursal.nombre }}</span>
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">{{ row.tipo_entidad_label }}</span>
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  <span>{{ row.area.nombre ?? 'Sin área' }}</span>
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">{{ row.servicio.nombre }}</span>
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  {{ referencia(row) }}
+                  @if (row.cantidad_sesiones !== null) {
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">
+                      {{ row.cantidad_sesiones }} sesiones
+                    </span>
+                  }
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm text-gray-700 dark:text-gray-300">
+                  <span>{{ formatFecha(row.fecha_inicio) }} — {{ formatFecha(row.fecha_fin) }}</span>
+                  <span class="block text-xs text-gray-500 dark:text-gray-400">
+                    Vence {{ formatFecha(row.fecha_fin) }} · {{ diasTexto(row.dias) }}
+                  </span>
+                </td>
+                <td app-table-cell class="px-4 py-4 text-sm">
+                  <app-badge [color]="estadoColor(row)" variant="light" size="sm">
+                    {{ row.estado_label }}
+                  </app-badge>
+                  @if (row.retirada) {
+                    <app-badge color="gray" variant="light" size="sm">Retirada</app-badge>
+                  } @else if (row.en_pausa) {
+                    <app-badge color="info" variant="light" size="sm">En pausa</app-badge>
+                  }
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm font-medium text-gray-800 dark:text-white/90">
+                  {{ formatBs(row.monto_esperado) }}
+                </td>
+                <td app-table-cell class="px-4 py-4 text-end text-sm">
+                  @if (row.can.view) {
+                    <button app-button variant="outline" size="xs" type="button" (click)="abrirFicha(row)">
+                      Ver ficha
+                    </button>
+                  } @else {
+                    <span class="text-xs text-gray-400">Sin acceso</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (lastPage() > 1) {
+        <app-pagination
+          [currentPage]="page()"
+          [totalPages]="lastPage()"
+          variant="text-icon"
+          (pageChange)="cambiarPagina($event)"
+        />
+      }
+    }
+  </app-component-card>
+</div>

@@ -97,7 +97,11 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/pagos/comprobantes` | Comprobantes de pago (08.02) |
 | `/pagos/caja` | Caja diaria y cierre (08.03) |
 | `/pagos/caja/cierres` | Consulta de cierres y actas (08.03) |
-| `/reportes` | Reportes |
+| `/reportes` | Redirige a `/reportes/ingresos` |
+| `/reportes/ingresos` | Reporte de ingresos diarios, semanales y por rango (09.1) |
+| `/reportes/alertas` | Panel unificado de alertas de próximo pago, atención, reversión y configuración (09.2) |
+| `/reportes/vencimientos` | Reporte de inscripciones y paquetes vencidos o por vencer (09.3) |
+| `/reportes/servicios-profesionales` | Reporte analítico por servicio, profesional y sucursal (09.4). El alias `/reportes/servicios-profecionales` redirige aquí. |
 | `/catalogo` | Catálogo de servicios: áreas, servicios y tipos |
 | `/catalogo-servicios/servicios` | Redirige a `/catalogo` |
 | `/catalogo-servicios/tarifas` | Tarifas y categorías: vigencias, precios y consulta aplicable |
@@ -112,7 +116,7 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/seguridad/roles-permisos` | Matriz de roles y permisos |
 | `/seguridad/bitacora` | Consulta y reconstrucción de bitácora |
 
-Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
+Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales`, `/reportes/ingresos`, `/reportes/alertas`, `/reportes/vencimientos`, `/reportes/servicios-profesionales` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
 
 ### Páginas de referencia
 
@@ -2084,4 +2088,128 @@ Acciones reutilizadas: `POST /api/agenda-turnos/cambios-turnos/turnos/{id}/repro
 
 **Permisos de UI:** `plan_cuotas.ver` para la ruta y el panel; `plan_cuotas.crear`, `plan_cuotas.editar`, `plan_cuotas.anular`, `cuota.anular`, `plan_cuotas.exportar` según `can`; `pago.registrar` + `plan_cuotas.ver` para pagar. Recepción consulta y paga, no crea/edita/anula/exporta.
 
-**Estado:** listado, detalle, alta/edición, pago, anulación, alertas, WhatsApp y CSV implementados contra la API real. `npm run build` pasa sin errores. Pendientes: PDF (diferido, sin botón), integración de 06 para que existan entidades reales y consumo del panel por 9.2.
+**Estado:** listado, detalle, alta/edición, pago, anulación, alertas, WhatsApp y CSV implementados contra la API real. `npm run build` pasa sin errores. Pendientes: PDF (diferido, sin botón) e integración de 06 para que existan entidades reales. El panel unificado de 9.2 consume `CuotasAlertaContract`.
+
+---
+
+### 45. Alertas de próximo pago (09.2)
+
+**Rutas:** `/reportes/alertas`, con carga diferida y `permissionGuard` `reporte.alertas_ver`. La ruta padre `/reportes` acepta `reporte.ver` o `reporte.alertas_ver`.
+
+**Entrada de sidebar:** `Reportes → Alertas de próximo pago` (visible con `reporte.alertas_ver`).
+
+**Archivos:**
+
+- `src/app/pages/reportes/alertas/alertas.page.ts` / `.html`
+- `src/app/pages/reportes/alertas/alertas.models.ts`
+- `src/app/pages/reportes/alertas/alertas.service.ts`
+- `src/app/pages/home/components/alertas-widget/alertas-widget.component.ts`
+- Integración en `src/app/app.routes.ts`, `src/app/pages/reportes/reportes.routes.ts`, `src/app/layout/shell/app-sidebar/app-sidebar.component.ts` y `src/app/pages/home/home.component.ts`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/reportes/alertas` | Panel paginado, resumen, filtros y `can` |
+| GET | `/api/reportes/alertas/exportar` | PDF o CSV compatible con Excel |
+| POST | `/api/reportes/alertas/atender` | Marcar alerta como atendida |
+| POST | `/api/reportes/alertas/{id}/revertir` | Revertir atención con motivo |
+| GET | `/api/reportes/alertas/configuracion` | Ventana y plantilla con versión |
+| PATCH | `/api/reportes/alertas/configuracion` | Actualizar ventana y/o plantilla |
+
+**Funcionalidad:**
+
+- Panel con filtros por sucursal, tipo, estado, rango de fechas, búsqueda y “Ver atendidas”.
+- Tarjetas de resumen: alertas activas, vencidas, por vencer, saldo pendiente, cuotas y atendidas.
+- Tabla con paciente, tutor, teléfono visible o enmascarado, tipo, concepto, referencia, vencimiento, días, montos y estado.
+- Acciones: WhatsApp (`wa.me` generado por el backend, sin envío automático), “Ver origen” a Vigencias o Planes de cuotas, “Atender” con observación opcional y “Revertir” con motivo obligatorio para Administración/Superadmin.
+- Modal de atención y modal de reversión con validación y recarga del panel.
+- Pestaña Configuración: días de anticipación (1–30), plantilla de WhatsApp con placeholders `{tutor}`, `{paciente}`, `{concepto}`, `{fecha}`, `{monto}`, `{saldo}`, `{estado}` y control de versión; un 409 pide recargar.
+- Exportación PDF/Excel respetando filtros; sin datos mock.
+- Widget en Inicio con contadores, top 3 de alertas y enlace al panel. No redirige automáticamente.
+- La entidad con plan activo muestra sus cuotas y no duplica el saldo global; puede seguir apareciendo por vencimiento de vigencia.
+
+**Componentes reutilizados:** `app-page-breadcrumb`, `app-component-card`, `app-button`, `app-badge`, `app-alert`, `app-modal`, `app-pagination`, `TABLE_IMPORTS`, `input[app-input]`, `textarea[app-textarea]`, `app-select-field`, Flatpickr (`app-inscripcion-date-input`) y `ToastService`. Sin NgModules; `@if/@for`; español.
+
+**Permisos de UI:** `reporte.alertas_ver` para ruta, sidebar y widget; `reporte.alertas_atender`, `reporte.alertas_revertir`, `reporte.alertas_exportar` y `reporte.alertas_configurar` según `can`; `tutor.ver_contacto` condiciona el teléfono completo y el botón WhatsApp. El backend revalida cada permiso.
+
+**Estado:** panel, filtros, atención, reversión, configuración, exportaciones y widget de Inicio implementados contra la API real. `npm run build` pasa sin errores. Pendientes: `PatientPaymentAlertContract` de la ficha resumen (fuera de esta entrega) y envío automático de mensajes (no previsto).
+
+---
+
+### 46. Inscripciones vencidas y por vencer (09.3)
+
+**Ruta:** `/reportes/vencimientos`, con carga diferida y `permissionGuard` `reporte.vencimientos_ver`. La ruta padre `/reportes` acepta `reporte.ver`, `reporte.alertas_ver` o `reporte.vencimientos_ver`.
+
+**Entrada de sidebar:** `Reportes → Inscripciones vencidas y por vencer` (visible con `reporte.vencimientos_ver`).
+
+**Archivos:**
+
+- `src/app/pages/reportes/vencimientos/vencimientos.page.ts` / `.html`
+- `src/app/pages/reportes/vencimientos/vencimientos.models.ts`
+- `src/app/pages/reportes/vencimientos/vencimientos.service.ts`
+- Integración en `src/app/app.routes.ts`, `src/app/pages/reportes/reportes.routes.ts` y `src/app/layout/shell/app-sidebar/app-sidebar.component.ts`
+- Soporte de `?entidad=ID` en `salas-grupales.page.ts` y `paquetes-sesiones.page.ts`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/reportes/vencimientos` | Reporte paginado, resumen, filtros y `can` |
+| GET | `/api/reportes/vencimientos/opciones` | Áreas, servicios, profesionales, tipos y ventana |
+| GET | `/api/reportes/vencimientos/exportar` | PDF o CSV compatible con Excel |
+
+**Funcionalidad:**
+
+- Filtros por sucursal, tipo de entidad, estado (`vencidas`/`por vencer`), renovación, área, servicio, profesional, período, búsqueda y “Incluir retiradas”.
+- Los servicios se filtran en pantalla según el área elegida.
+- Tarjetas de resumen: vencidas, renovadas, no renovadas y por vencer.
+- Tabla con paciente/código, tutor, sucursal, tipo, área, servicio, sala/profesional, fechas, días, estado, monto y acción “Ver ficha”.
+- Badges diferenciados: vencida no renovada en rojo, renovada en verde, por vencer en ámbar, retirada en gris y en pausa en azul.
+- “Ver ficha” navega a Salas Grupales o Paquetes con `?entidad=ID`; la página destino abre la ficha existente y limpia el query param.
+- Exportación PDF/Excel respetando filtros, con auditoría.
+- Paginación de 25 y mensajes de vacío/error.
+
+**Permisos de UI:** `reporte.vencimientos_ver` para ruta/listado/opciones; `reporte.vencimientos_exportar` para los botones de exportación. El backend revalida y además exige `inscripcion.ver`/`paquete.ver` para incluir cada tipo en el reporte.
+
+**Estado:** reporte, filtros, resumen, exportaciones y navegación a ficha implementados contra la API real. `npm run build` pasa sin errores. La ventana de vencimiento se configura en Vigencias y renovaciones.
+
+---
+
+### 47. Reportes por servicio, profesional y sucursal (09.4)
+
+**Rutas:** `/reportes/servicios-profesionales`, con carga diferida y `permissionGuard` `reporte.analitica_ver`. El alias `/reportes/servicios-profecionales` redirige al slug correcto. La ruta padre `/reportes` acepta también `reporte.analitica_ver`.
+
+**Entrada de sidebar:** `Reportes → Servicios, profesionales y sucursales` (visible con `reporte.analitica_ver`).
+
+**Archivos:**
+
+- `src/app/pages/reportes/analitica/analitica.page.ts` / `.html`
+- `src/app/pages/reportes/analitica/analitica.models.ts`
+- `src/app/pages/reportes/analitica/analitica.service.ts`
+- `src/app/pages/reportes/analitica/components/analitica-bar-chart.component.ts`
+- Integración en `src/app/app.routes.ts`, `src/app/pages/reportes/reportes.routes.ts` y `src/app/layout/shell/app-sidebar/app-sidebar.component.ts`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/reportes/analitica` | Reporte por servicio/profesional/sucursal y comparación |
+| GET | `/api/reportes/analitica/opciones` | Filtros, métricas y rango máximo |
+| GET | `/api/reportes/analitica/exportar` | PDF o CSV compatible con Excel |
+
+**Funcionalidad:**
+
+- Tabs por servicio, profesional y sucursal.
+- Filtros por sucursal, servicio, profesional, período y comparación con período anterior.
+- Resumen de ingresos netos, anulaciones, inscripciones, sesiones atendidas y porcentaje de asistencia.
+- Tabla con ingresos brutos, anulaciones, netos, inscripciones, turnos programados/atendidos/faltados/cancelados y porcentaje.
+- Columnas de período anterior y variación absoluta/porcentual cuando se compara.
+- Gráfico de barras dinámico con ApexCharts para ingresos netos o sesiones atendidas.
+- Acción **Ver desglose** en cada fila: servicio/profesional se desglosa por sucursal; sucursal se desglosa por servicio.
+- Exportación PDF/Excel respetando filtros.
+- Nota sobre atribución de ingresos por profesional y ausencia de datos clínicos.
+
+**Permisos de UI:** `reporte.analitica_ver` para ruta, opciones y consulta; `reporte.analitica_exportar` para exportar. Recepción no accede. El backend revalida permisos y sucursales.
+
+**Estado:** reporte, tabs, filtros, comparación, gráfico, desglose y exportaciones implementados contra la API real. `npm run build` pasa sin errores.

@@ -1,6 +1,6 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { forkJoin, of, switchMap } from 'rxjs';
 import { environment } from '../../../../environments/environment';
@@ -93,6 +93,7 @@ export class PaquetesSesionesPageComponent implements OnInit {
   private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -297,6 +298,7 @@ export class PaquetesSesionesPageComponent implements OnInit {
 
     this.loadOptions();
     this.load();
+    this.abrirEntidadDesdeReporte();
   }
 
   loadOptions(): void {
@@ -761,6 +763,21 @@ export class PaquetesSesionesPageComponent implements OnInit {
         },
         error: (error: PaqueteApiError) => this.handleFormError(error),
       });
+  }
+
+  private abrirEntidadDesdeReporte(): void {
+    const id = Number(this.route.snapshot.queryParamMap.get('entidad'));
+
+    if (!Number.isInteger(id) || id <= 0) {
+      return;
+    }
+
+    this.openFicha(id);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {},
+      replaceUrl: true,
+    });
   }
 
   openFicha(id: number, tab: FichaTab = 'resumen'): void {

@@ -10,6 +10,7 @@ use App\Modules\Organizacion\Providers\OrganizacionServiceProvider;
 use App\Modules\Pagos\Providers\PagosServiceProvider;
 use App\Modules\Pacientes\Providers\PacientesServiceProvider;
 use App\Modules\Profesionales\Providers\ProfesionalesServiceProvider;
+use App\Modules\Reportes\Providers\ReportesServiceProvider;
 use App\Modules\Seguridad\Providers\SeguridadServiceProvider;
 use App\Providers\AppServiceProvider;
 
@@ -26,4 +27,5 @@ return [
     AsistenciaTurnosServiceProvider::class,
     DiagnosticosServiceProvider::class,
     PagosServiceProvider::class,
+    ReportesServiceProvider::class,
 ];

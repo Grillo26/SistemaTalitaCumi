@@ -37,6 +37,10 @@ final class AuditModuleResolver
         'pago' => 'pagos',
         'caja' => 'pagos',
         'cuota' => 'pagos',
+        'reporte_ingresos' => 'reportes',
+        'alerta_proximo_pago' => 'reportes',
+        'reporte_vencimientos' => 'reportes',
+        'reporte_analitica' => 'reportes',
         'inscripcion_sala' => 'inscripciones',
         'paquete_sesiones' => 'inscripciones',
         'atencion_entrevista' => 'inscripciones',
@@ -59,6 +63,7 @@ final class AuditModuleResolver
         'pacientes' => 'Pacientes',
         'clinico' => 'Clínico',
         'pagos' => 'Pagos y caja',
+        'reportes' => 'Reportes',
         'inscripciones' => 'Inscripciones',
         'agenda' => 'Agenda',
         'otros' => 'Otros',
@@ -92,6 +97,10 @@ final class AuditModuleResolver
         'pago' => 'Pago',
         'caja' => 'Caja',
         'cuota' => 'Cuota',
+        'reporte_ingresos' => 'Reporte de ingresos',
+        'alerta_proximo_pago' => 'Alerta de próximo pago',
+        'reporte_vencimientos' => 'Reporte de vencimientos',
+        'reporte_analitica' => 'Reporte analítico',
         'inscripcion_sala' => 'Inscripción a sala',
         'paquete_sesiones' => 'Paquete de sesiones',
         'atencion_entrevista' => 'Entrevista',
@@ -143,6 +152,8 @@ final class AuditModuleResolver
         'CREAR_POR_REPROGRAMACION' => 'Creado por reprogramación',
         'ASISTIO' => 'Asistió',
         'FALTO' => 'Faltó',
+        'ATENDER' => 'Atención de alerta',
+        'REVERTIR' => 'Reversión de atención',
     ];
 
     public static function fromEntity(?string $entity): string
