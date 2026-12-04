@@ -1,0 +1,1001 @@
+<div class="space-y-5 sm:space-y-6">
+  <app-page-breadcrumb pageTitle="Materiales didácticos" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">Materiales didácticos</h1>
+      <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
+        Catálogo global de materiales que se venden a las familias. El precio es único por
+        material y el stock se controla por sucursal.
+      </p>
+    </div>
+    @if (abilities().create || abilities().export) {
+      <div class="flex flex-wrap gap-2">
+        @if (abilities().create) {
+          <button
+            app-button
+            type="button"
+            [disabled]="!puedeCrearMaterial()"
+            (click)="abrirCrearMaterial()"
+          >
+            Nuevo material
+          </button>
+        }
+        @if (abilities().export) {
+          @if (abilities().pdf) {
+            <button
+              app-button
+              variant="outline"
+              type="button"
+              [disabled]="exporting() !== null"
+              (click)="exportar('pdf')"
+            >
+              {{ exporting() === 'pdf' ? 'Generando PDF…' : 'Exportar PDF' }}
+            </button>
+          }
+          <button
+            app-button
+            variant="outline"
+            type="button"
+            [disabled]="exporting() !== null"
+            (click)="exportar('excel')"
+          >
+            {{ exporting() === 'excel' ? 'Generando Excel…' : 'Exportar Excel (CSV)' }}
+          </button>
+        }
+      </div>
+    }
+  </div>
+
+  @if (abilities().manage_categories) {
+    <div class="flex flex-wrap gap-2 border-b border-gray-200 pb-1 dark:border-gray-800">
+      <button
+        type="button"
+        [class]="'rounded-lg px-4 py-2 text-sm font-medium transition ' + (activeTab() === 'catalogo'
+          ? 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+          : 'text-gray-500 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800')"
+        (click)="setTab('catalogo')"
+      >
+        Catálogo
+      </button>
+      <button
+        type="button"
+        [class]="'rounded-lg px-4 py-2 text-sm font-medium transition ' + (activeTab() === 'categorias'
+          ? 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+          : 'text-gray-500 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800')"
+        (click)="setTab('categorias')"
+      >
+        Categorías
+      </button>
+    </div>
+  }
+
+  @if (activeTab() === 'catalogo') {
+    @if (error(); as message) {
+      <app-alert variant="error" title="No se pudo cargar el catálogo" [message]="message" />
+    }
+
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Materiales</p>
+        <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">{{ resumen().total }}</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Activos</p>
+        <p class="mt-1 text-2xl font-semibold text-success-600">{{ resumen().activos }}</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Inactivos</p>
+        <p class="mt-1 text-2xl font-semibold text-gray-500">{{ resumen().inactivos }}</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Stock bajo</p>
+        <p class="mt-1 text-2xl font-semibold text-warning-600">{{ resumen().stock_bajo }}</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Sin stock</p>
+        <p class="mt-1 text-2xl font-semibold text-error-600">{{ resumen().sin_stock }}</p>
+      </div>
+    </div>
+
+    <app-component-card title="Filtros">
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</label>
+          <app-select-field
+            [options]="branchOptions()"
+            [value]="filters.sucursal_id"
+            ariaLabel="Filtrar por sucursal"
+            (valueChange)="cambiarSucursal($event)"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Buscar</label>
+          <input
+            app-input
+            type="search"
+            placeholder="Nombre o descripción"
+            [formControl]="searchControl"
+            (keyup.enter)="aplicarFiltros()"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Categoría</label>
+          <app-select-field
+            [options]="categoriaFilterOptions()"
+            [value]="filters.categoria_id"
+            ariaLabel="Filtrar por categoría"
+            (valueChange)="cambiarCategoria($event)"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado</label>
+          <app-select-field
+            [options]="estadoOptions"
+            [value]="filters.estado"
+            ariaLabel="Filtrar por estado"
+            (valueChange)="cambiarEstado($event)"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Stock</label>
+          <app-select-field
+            [options]="stockOptions"
+            [value]="filters.stock"
+            ariaLabel="Filtrar por stock"
+            (valueChange)="cambiarStock($event)"
+          />
+        </div>
+        <div class="flex items-end">
+          <button app-button variant="outline" type="button" (click)="limpiarFiltros()">
+            Limpiar filtros
+          </button>
+        </div>
+      </div>
+    </app-component-card>
+
+    <app-component-card title="Catálogo">
+      <div class="overflow-x-auto">
+        <table app-table class="min-w-full">
+          <thead app-table-header>
+            <tr app-table-row>
+              <th app-table-cell>
+                <button type="button" class="font-semibold" (click)="ordenarPor('nombre')">Material</button>
+              </th>
+              <th app-table-cell>Categoría</th>
+              <th app-table-cell>
+                <button type="button" class="font-semibold" (click)="ordenarPor('precio')">Precio</button>
+              </th>
+              <th app-table-cell>
+                <button type="button" class="font-semibold" (click)="ordenarPor('stock_actual')">Stock</button>
+              </th>
+              <th app-table-cell>
+                <button type="button" class="font-semibold" (click)="ordenarPor('stock_minimo')">Mínimo</button>
+              </th>
+              <th app-table-cell>Estado</th>
+              <th app-table-cell>Alerta</th>
+              <th app-table-cell class="text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody app-table-body>
+            @if (loading()) {
+              <tr app-table-row>
+                <td app-table-cell colspan="8" class="py-8 text-center text-sm text-gray-500">
+                  Cargando catálogo…
+                </td>
+              </tr>
+            } @else if (materiales().length === 0) {
+              <tr app-table-row>
+                <td app-table-cell colspan="8" class="py-8 text-center text-sm text-gray-500">
+                  No hay materiales para los filtros seleccionados.
+                </td>
+              </tr>
+            } @else {
+              @for (row of materiales(); track row.id) {
+                <tr app-table-row>
+                  <td app-table-cell>
+                    <button
+                      type="button"
+                      class="text-left font-medium text-gray-800 hover:text-brand-600 dark:text-white/90 dark:hover:text-brand-400"
+                      (click)="abrirDetalle(row)"
+                    >
+                      {{ row.nombre }}
+                    </button>
+                    @if (row.descripcion) {
+                      <p class="mt-0.5 max-w-xs truncate text-xs text-gray-500 dark:text-gray-400">{{ row.descripcion }}</p>
+                    }
+                    @if (row.tiene_ventas) {
+                      <app-badge color="info" size="sm" variant="light" className="mt-1">Con ventas</app-badge>
+                    }
+                  </td>
+                  <td app-table-cell>
+                    <span class="text-sm text-gray-700 dark:text-gray-300">{{ row.categoria?.nombre ?? '—' }}</span>
+                    @if (row.categoria && !row.categoria.activo) {
+                      <p class="text-xs text-warning-600">Categoría inactiva</p>
+                    }
+                  </td>
+                  <td app-table-cell class="whitespace-nowrap text-sm text-gray-700 dark:text-gray-300">
+                    {{ formatBs(row.precio) }}
+                  </td>
+                  <td app-table-cell>
+                    <app-badge [color]="stockColor(row)" size="sm" variant="light">
+                      {{ row.stock_actual ?? 0 }}
+                    </app-badge>
+                  </td>
+                  <td app-table-cell class="text-sm text-gray-600 dark:text-gray-400">{{ row.stock_minimo }}</td>
+                  <td app-table-cell>
+                    <app-badge [color]="materialEstadoColor(row.estado)" size="sm" variant="light">
+                      {{ row.activo ? 'Activo' : 'Inactivo' }}
+                    </app-badge>
+                  </td>
+                  <td app-table-cell>
+                    @if (row.stock_bajo) {
+                      <app-badge color="warning" size="sm" variant="light">Stock bajo</app-badge>
+                    } @else {
+                      <span class="text-xs text-gray-400">—</span>
+                    }
+                  </td>
+                  <td app-table-cell>
+                    <div class="flex flex-wrap justify-end gap-1">
+                      <button app-button variant="ghost" size="sm" type="button" (click)="abrirDetalle(row)">
+                        Ver
+                      </button>
+                      @if (row.can.change_price) {
+                        <button app-button variant="ghost" size="sm" type="button" (click)="abrirPrecio(row)">
+                          Precio
+                        </button>
+                      }
+                      @if (row.can.adjust_stock) {
+                        <button app-button variant="ghost" size="sm" type="button" (click)="abrirStock(row)">
+                          Stock
+                        </button>
+                      }
+                      @if (row.can.update) {
+                        <button app-button variant="ghost" size="sm" type="button" (click)="abrirEditarMaterial(row)">
+                          Editar
+                        </button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (lastPage() > 1) {
+        <div class="mt-4 flex flex-col items-center justify-between gap-3 sm:flex-row">
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            Mostrando {{ from() ?? 0 }}–{{ to() ?? 0 }} de {{ total() }}
+          </p>
+          <app-pagination
+            [currentPage]="page()"
+            [totalPages]="lastPage()"
+            variant="text-icon"
+            (pageChange)="cambiarPagina($event)"
+          />
+        </div>
+      } @else if (total() > 0) {
+        <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">{{ total() }} materiales</p>
+      }
+    </app-component-card>
+  } @else {
+    @if (categoriasError(); as message) {
+      <app-alert variant="error" title="No se pudieron cargar las categorías" [message]="message" />
+    }
+
+    <app-component-card title="Categorías de materiales">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div class="grid flex-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Buscar</label>
+            <input
+              app-input
+              type="search"
+              placeholder="Nombre o descripción"
+              [formControl]="categoriaSearchControl"
+              (keyup.enter)="aplicarFiltrosCategorias()"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado</label>
+            <app-select-field
+              [options]="estadoOptions"
+              [value]="categoriaFilters.estado"
+              ariaLabel="Filtrar categorías por estado"
+              (valueChange)="cambiarEstadoCategoriaFilter($event)"
+            />
+          </div>
+          <div class="flex items-end">
+            <button app-button variant="outline" type="button" (click)="limpiarFiltrosCategorias()">
+              Limpiar filtros
+            </button>
+          </div>
+        </div>
+        <button app-button type="button" (click)="abrirCrearCategoria()">Nueva categoría</button>
+      </div>
+
+      <div class="mt-5 overflow-x-auto">
+        <table app-table class="min-w-full">
+          <thead app-table-header>
+            <tr app-table-row>
+              <th app-table-cell>Nombre</th>
+              <th app-table-cell>Descripción</th>
+              <th app-table-cell>Materiales</th>
+              <th app-table-cell>Estado</th>
+              <th app-table-cell class="text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody app-table-body>
+            @if (categoriasLoading()) {
+              <tr app-table-row>
+                <td app-table-cell colspan="5" class="py-8 text-center text-sm text-gray-500">
+                  Cargando categorías…
+                </td>
+              </tr>
+            } @else if (categorias().length === 0) {
+              <tr app-table-row>
+                <td app-table-cell colspan="5" class="py-8 text-center text-sm text-gray-500">
+                  No hay categorías registradas.
+                </td>
+              </tr>
+            } @else {
+              @for (categoria of categorias(); track categoria.id) {
+                <tr app-table-row>
+                  <td app-table-cell class="font-medium text-gray-800 dark:text-white/90">{{ categoria.nombre }}</td>
+                  <td app-table-cell class="max-w-md text-sm text-gray-500 dark:text-gray-400">
+                    {{ categoria.descripcion || '—' }}
+                  </td>
+                  <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">
+                    {{ categoria.materiales_total_count ?? 0 }}
+                    <span class="text-xs text-gray-400">({{ categoria.materiales_activos_count ?? 0 }} activos)</span>
+                  </td>
+                  <td app-table-cell>
+                    <app-badge [color]="materialEstadoColor(categoria.estado)" size="sm" variant="light">
+                      {{ categoria.activo ? 'Activa' : 'Inactiva' }}
+                    </app-badge>
+                  </td>
+                  <td app-table-cell>
+                    <div class="flex flex-wrap justify-end gap-1">
+                      @if (categoria.can.update) {
+                        <button app-button variant="ghost" size="sm" type="button" (click)="abrirEditarCategoria(categoria)">
+                          Editar
+                        </button>
+                      }
+                      @if (categoria.can.change_status) {
+                        @if (categoria.activo) {
+                          <button app-button variant="ghost" size="sm" type="button" (click)="abrirEstadoCategoria(categoria, 'deactivate')">
+                            Desactivar
+                          </button>
+                        } @else {
+                          <button app-button variant="ghost" size="sm" type="button" (click)="abrirEstadoCategoria(categoria, 'activate')">
+                            Activar
+                          </button>
+                        }
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </app-component-card>
+  }
+</div>
+
+<!-- Alta / edición de material -->
+<app-modal
+  [open]="materialModalOpen()"
+  [title]="isEditMaterial() ? 'Editar material' : 'Nuevo material'"
+  subtitle="Los campos marcados con * son obligatorios."
+  size="xl"
+  [showFooter]="true"
+  (closed)="cerrarMaterialModal()"
+>
+  <form [formGroup]="materialForm" class="space-y-5" (ngSubmit)="guardarMaterial()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo guardar" [message]="apiError.message" />
+    }
+
+    @if (!isEditMaterial() && opciones().sucursales.length === 0) {
+      <app-alert
+        variant="warning"
+        title="Sin sucursales asignadas"
+        message="No tenés sucursales activas para registrar stock inicial."
+      />
+    }
+
+    @if (!isEditMaterial() && activeCategorias().length === 0) {
+      <app-alert
+        variant="warning"
+        title="Sin categorías activas"
+        message="Primero creá o activá una categoría de materiales."
+      />
+    }
+
+    @if (isEditMaterial() && editingMaterial()?.tiene_ventas) {
+      <app-alert
+        variant="warning"
+        title="Material con ventas registradas"
+        message="Solo se pueden actualizar el precio y el estado. Los datos descriptivos están bloqueados."
+      />
+    }
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Categoría *</label>
+        <app-select-field
+          [options]="categoriaFormOptions()"
+          [value]="materialForm.controls.categoria_id.value"
+          placeholder="Seleccioná una categoría"
+          ariaLabel="Categoría del material"
+          (valueChange)="materialForm.controls.categoria_id.setValue($event)"
+        />
+        @if (fieldError('categoria_id'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        } @else if (materialForm.controls.categoria_id.touched && materialForm.controls.categoria_id.invalid) {
+          <p class="mt-1 text-sm text-error-500">La categoría es obligatoria.</p>
+        }
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Nombre *</label>
+        <input
+          app-input
+          type="text"
+          formControlName="nombre"
+          placeholder="Ej. Cuadernillo de grafomotricidad"
+          [error]="fieldError('nombre') !== null || (materialForm.controls.nombre.touched && materialForm.controls.nombre.invalid)"
+        />
+        @if (fieldError('nombre'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        } @else if (materialForm.controls.nombre.touched && materialForm.controls.nombre.invalid) {
+          <p class="mt-1 text-sm text-error-500">El nombre es obligatorio y no puede superar los 200 caracteres.</p>
+        }
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Descripción</label>
+        <textarea app-textarea rows="3" formControlName="descripcion" placeholder="Detalle opcional del material"></textarea>
+      </div>
+      @if (!isEditMaterial()) {
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Precio (Bs.) *</label>
+          <input
+            app-input
+            type="text"
+            inputmode="decimal"
+            formControlName="precio"
+            placeholder="0.00"
+            [error]="fieldError('precio') !== null || (materialForm.controls.precio.touched && materialForm.controls.precio.invalid)"
+          />
+          @if (fieldError('precio'); as message) {
+            <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+          } @else if (materialForm.controls.precio.touched && materialForm.controls.precio.invalid) {
+            <p class="mt-1 text-sm text-error-500">Ingresá un precio con hasta dos decimales.</p>
+          }
+        </div>
+      } @else {
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Precio vigente</label>
+          <p class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm font-medium text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+            {{ formatBs(editingMaterial()?.precio) }}
+          </p>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">El precio se actualiza desde la acción “Precio”.</p>
+        </div>
+      }
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Stock mínimo *</label>
+        <input app-input type="number" min="0" formControlName="stock_minimo" />
+        @if (fieldError('stock_minimo'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        } @else if (materialForm.controls.stock_minimo.touched && materialForm.controls.stock_minimo.invalid) {
+          <p class="mt-1 text-sm text-error-500">El stock mínimo debe ser un entero mayor o igual a cero.</p>
+        }
+      </div>
+      @if (!isEditMaterial()) {
+        <div class="sm:col-span-2">
+          <h3 class="text-sm font-semibold text-gray-800 dark:text-white/90">Stock inicial por sucursal</h3>
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            @for (item of stockInputs; track item.sucursal_id) {
+              <div>
+                <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">{{ item.nombre }}</label>
+                <input
+                  app-input
+                  type="number"
+                  min="0"
+                  [(ngModel)]="item.stock"
+                  [ngModelOptions]="{ standalone: true }"
+                />
+              </div>
+            }
+          </div>
+          @if (stockInputs.length === 0) {
+            <p class="mt-2 text-sm text-warning-600">No hay sucursales disponibles para cargar stock inicial.</p>
+          }
+        </div>
+      }
+    </div>
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarMaterialModal()">Cancelar</button>
+    <button
+      app-button
+      type="button"
+      [disabled]="saving() || (!isEditMaterial() && (!puedeCrearMaterial() || stockInputs.length === 0))"
+      (click)="guardarMaterial()"
+    >
+      {{ saving() ? 'Guardando…' : 'Guardar' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Ficha del material -->
+<app-modal
+  [open]="detailOpen()"
+  title="Ficha del material"
+  size="xl"
+  [showFooter]="true"
+  (closed)="cerrarDetalle()"
+>
+  @if (selectedMaterial(); as sel) {
+    <div class="space-y-5">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h3 class="text-lg font-semibold text-gray-800 dark:text-white/90">{{ sel.nombre }}</h3>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ sel.descripcion || 'Sin descripción' }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <app-badge [color]="materialEstadoColor(sel.estado)" variant="light">
+            {{ sel.activo ? 'Activo' : 'Inactivo' }}
+          </app-badge>
+          <app-badge color="gray" variant="light">{{ sel.categoria?.nombre ?? 'Sin categoría' }}</app-badge>
+          @if (detalleStockBajo()) {
+            <app-badge color="warning" variant="light">Stock bajo</app-badge>
+          }
+        </div>
+      </div>
+
+      @if (sel.tiene_ventas) {
+        <app-alert
+          variant="info"
+          title="Material con ventas registradas"
+          [message]="'Ventas registradas: ' + sel.ventas_count + '. Solo se pueden actualizar el precio y el estado.'"
+        />
+      }
+
+      @if (!sel.activo) {
+        <app-alert
+          variant="warning"
+          title="Material inactivo"
+          message="No se puede vender ni asignar a nuevas operaciones hasta reactivarlo."
+        />
+      }
+
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Precio vigente</p>
+          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">{{ formatBs(sel.precio) }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Stock mínimo</p>
+          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">{{ sel.stock_minimo }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Versión</p>
+          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">{{ sel.version }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Ventas</p>
+          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">{{ sel.ventas_count }}</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        @if (sel.can.change_price) {
+          <button app-button type="button" (click)="abrirPrecio(sel)">Actualizar precio</button>
+        }
+        @if (sel.can.adjust_stock) {
+          <button app-button variant="outline" type="button" (click)="abrirStock(sel)">Ajustar stock</button>
+        }
+        @if (sel.can.update) {
+          <button app-button variant="outline" type="button" (click)="abrirEditarMaterial(sel)">Editar</button>
+        }
+        @if (sel.can.change_status) {
+          @if (sel.activo) {
+            <button app-button variant="destructive" type="button" (click)="abrirEstado(sel, 'deactivate')">Inactivar</button>
+          } @else {
+            <button app-button variant="outline" type="button" (click)="abrirEstado(sel, 'activate')">Activar</button>
+          }
+        }
+      </div>
+
+      <div>
+        <h4 class="mb-3 text-sm font-semibold text-gray-800 dark:text-white/90">Stock por sucursal</h4>
+        <div class="overflow-x-auto">
+          <table app-table class="min-w-full">
+            <thead app-table-header>
+              <tr app-table-row>
+                <th app-table-cell>Sucursal</th>
+                <th app-table-cell>Stock</th>
+                <th app-table-cell>Versión</th>
+              </tr>
+            </thead>
+            <tbody app-table-body>
+              @for (item of stocksDetalle(); track item.id) {
+                <tr app-table-row>
+                  <td app-table-cell class="text-sm">{{ item.codigo }} · {{ item.nombre }}</td>
+                  <td app-table-cell>
+                    <app-badge [color]="item.stock === 0 ? 'error' : (item.stock < sel.stock_minimo ? 'warning' : 'success')" size="sm" variant="light">
+                      {{ item.stock }}
+                    </app-badge>
+                  </td>
+                  <td app-table-cell class="text-xs text-gray-500">{{ item.version }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h4 class="mb-3 text-sm font-semibold text-gray-800 dark:text-white/90">Historial de precios</h4>
+        @if (preciosError(); as message) {
+          <app-alert variant="error" title="No se pudo cargar el historial de precios" [message]="message" />
+        }
+        <div class="overflow-x-auto">
+          <table app-table class="min-w-full">
+            <thead app-table-header>
+              <tr app-table-row>
+                <th app-table-cell>Vigente desde</th>
+                <th app-table-cell>Precio anterior</th>
+                <th app-table-cell>Precio nuevo</th>
+                <th app-table-cell>Motivo</th>
+                <th app-table-cell>Usuario</th>
+                <th app-table-cell>Registrado</th>
+              </tr>
+            </thead>
+            <tbody app-table-body>
+              @if (preciosLoading()) {
+                <tr app-table-row>
+                  <td app-table-cell colspan="6" class="py-6 text-center text-sm text-gray-500">Cargando precios…</td>
+                </tr>
+              } @else if (precios().length === 0) {
+                <tr app-table-row>
+                  <td app-table-cell colspan="6" class="py-6 text-center text-sm text-gray-500">Sin cambios de precio registrados.</td>
+                </tr>
+              } @else {
+                @for (precio of precios(); track precio.id) {
+                  <tr app-table-row>
+                    <td app-table-cell class="whitespace-nowrap text-sm">{{ formatFecha(precio.vigente_desde) }}</td>
+                    <td app-table-cell class="text-sm text-gray-500">{{ precio.precio_anterior === null ? '—' : formatBs(precio.precio_anterior) }}</td>
+                    <td app-table-cell class="text-sm font-medium">{{ formatBs(precio.precio_nuevo) }}</td>
+                    <td app-table-cell class="max-w-xs text-sm text-gray-600 dark:text-gray-400">{{ precio.motivo || '—' }}</td>
+                    <td app-table-cell class="text-sm text-gray-600 dark:text-gray-400">{{ precio.usuario?.nombre ?? '—' }}</td>
+                    <td app-table-cell class="whitespace-nowrap text-xs text-gray-500">{{ formatFechaHora(precio.created_at) }}</td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (preciosLastPage() > 1) {
+          <div class="mt-3 flex justify-end">
+            <app-pagination [currentPage]="preciosPage()" [totalPages]="preciosLastPage()" variant="text" (pageChange)="cargarPrecios($event)" />
+          </div>
+        }
+      </div>
+
+      <div>
+        <h4 class="mb-3 text-sm font-semibold text-gray-800 dark:text-white/90">Movimientos de stock</h4>
+        @if (movimientosError(); as message) {
+          <app-alert variant="error" title="No se pudieron cargar los movimientos" [message]="message" />
+        }
+        <div class="overflow-x-auto">
+          <table app-table class="min-w-full">
+            <thead app-table-header>
+              <tr app-table-row>
+                <th app-table-cell>Fecha</th>
+                <th app-table-cell>Sucursal</th>
+                <th app-table-cell>Tipo</th>
+                <th app-table-cell>Cantidad</th>
+                <th app-table-cell>Stock</th>
+                <th app-table-cell>Motivo</th>
+                <th app-table-cell>Usuario</th>
+              </tr>
+            </thead>
+            <tbody app-table-body>
+              @if (movimientosLoading()) {
+                <tr app-table-row>
+                  <td app-table-cell colspan="7" class="py-6 text-center text-sm text-gray-500">Cargando movimientos…</td>
+                </tr>
+              } @else if (movimientos().length === 0) {
+                <tr app-table-row>
+                  <td app-table-cell colspan="7" class="py-6 text-center text-sm text-gray-500">Sin movimientos de stock registrados.</td>
+                </tr>
+              } @else {
+                @for (movimiento of movimientos(); track movimiento.id) {
+                  <tr app-table-row>
+                    <td app-table-cell class="whitespace-nowrap text-xs text-gray-500">{{ formatFechaHora(movimiento.created_at) }}</td>
+                    <td app-table-cell class="text-sm">{{ movimiento.sucursal?.nombre ?? '—' }}</td>
+                    <td app-table-cell>
+                      <app-badge [color]="movimientoColor(movimiento.tipo)" size="sm" variant="light">{{ movimiento.tipo_label }}</app-badge>
+                    </td>
+                    <td
+                      app-table-cell
+                      class="text-sm"
+                      [class.text-error-600]="movimiento.cantidad < 0"
+                      [class.text-success-600]="movimiento.cantidad > 0"
+                    >
+                      {{ movimiento.cantidad > 0 ? '+' : '' }}{{ movimiento.cantidad }}
+                    </td>
+                    <td app-table-cell class="whitespace-nowrap text-xs text-gray-500">{{ movimiento.stock_anterior }} → {{ movimiento.stock_nuevo }}</td>
+                    <td app-table-cell class="max-w-xs text-sm text-gray-600 dark:text-gray-400">{{ movimiento.motivo || '—' }}</td>
+                    <td app-table-cell class="text-sm text-gray-600 dark:text-gray-400">{{ movimiento.usuario?.nombre ?? '—' }}</td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (movimientosLastPage() > 1) {
+          <div class="mt-3 flex justify-end">
+            <app-pagination [currentPage]="movimientosPage()" [totalPages]="movimientosLastPage()" variant="text" (pageChange)="cargarMovimientos($event)" />
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  <div modal-footer class="flex justify-end">
+    <button app-button variant="outline" type="button" (click)="cerrarDetalle()">Cerrar</button>
+  </div>
+</app-modal>
+
+<!-- Actualizar precio -->
+<app-modal
+  [open]="precioModalOpen()"
+  title="Actualizar precio"
+  [subtitle]="selectedMaterial()?.nombre ?? ''"
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarPrecioModal()"
+>
+  <form [formGroup]="precioForm" class="space-y-5" (ngSubmit)="guardarPrecio()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo actualizar el precio" [message]="apiError.message" />
+    }
+
+    <app-alert variant="info" title="Historial de precios" message="El precio anterior se conserva con fecha y usuario." />
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Precio actual</label>
+        <p class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm font-medium dark:border-gray-700 dark:bg-gray-800">
+          {{ formatBs(selectedMaterial()?.precio) }}
+        </p>
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Precio nuevo (Bs.) *</label>
+        <input app-input type="text" inputmode="decimal" formControlName="precio" placeholder="0.00" />
+        @if (fieldError('precio'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Vigente desde *</label>
+        <app-inventario-date-input formControlName="vigente_desde" ariaLabel="Fecha de vigencia del precio" />
+        @if (fieldError('vigente_desde'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo</label>
+        <textarea app-textarea rows="2" formControlName="motivo" placeholder="Motivo del cambio de precio"></textarea>
+      </div>
+    </div>
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarPrecioModal()">Cancelar</button>
+    <button app-button type="button" [disabled]="saving()" (click)="guardarPrecio()">
+      {{ saving() ? 'Guardando…' : 'Actualizar precio' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Ajustar stock -->
+<app-modal
+  [open]="stockModalOpen()"
+  title="Ajustar stock"
+  [subtitle]="selectedMaterial()?.nombre ?? ''"
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarStockModal()"
+>
+  <form [formGroup]="stockForm" class="space-y-5" (ngSubmit)="guardarStock()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo ajustar el stock" [message]="apiError.message" />
+    }
+
+    <app-alert
+      variant="info"
+      title="Ajuste manual"
+      message="El ajuste queda registrado en el historial de stock. Usalo para mermas, donaciones o correcciones."
+    />
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div class="sm:col-span-2">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal *</label>
+        <app-select-field
+          [options]="sucursalFormOptions()"
+          [value]="stockForm.controls.sucursal_id.value"
+          ariaLabel="Sucursal del ajuste"
+          (valueChange)="cambiarSucursalStock($event)"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Stock actual</label>
+        <p class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm font-medium dark:border-gray-700 dark:bg-gray-800">
+          {{ stockEnFormulario() }}
+        </p>
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Stock nuevo *</label>
+        <input app-input type="number" min="0" formControlName="stock_nuevo" />
+        @if (fieldError('stock_nuevo'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo *</label>
+        <textarea app-textarea rows="3" formControlName="motivo" placeholder="Merma, donación, corrección u otro motivo"></textarea>
+        @if (fieldError('motivo'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        } @else if (stockForm.controls.motivo.touched && stockForm.controls.motivo.invalid) {
+          <p class="mt-1 text-sm text-error-500">El motivo es obligatorio y debe tener al menos 3 caracteres.</p>
+        }
+      </div>
+    </div>
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarStockModal()">Cancelar</button>
+    <button app-button type="button" [disabled]="saving()" (click)="guardarStock()">
+      {{ saving() ? 'Guardando…' : 'Ajustar stock' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Activar / inactivar material -->
+<app-modal
+  [open]="statusModalOpen()"
+  [title]="statusMode() === 'deactivate' ? 'Inactivar material' : 'Activar material'"
+  [subtitle]="selectedMaterial()?.nombre ?? ''"
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarStatusModal()"
+>
+  <form [formGroup]="statusForm" class="space-y-5" (ngSubmit)="guardarEstado()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo cambiar el estado" [message]="apiError.message" />
+    }
+
+    @if (statusMode() === 'deactivate') {
+      <app-alert
+        variant="warning"
+        title="Material inactivo"
+        message="No se podrá vender hasta reactivarlo. El stock y el historial se conservan."
+      />
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo *</label>
+        <textarea app-textarea rows="3" formControlName="motivo" placeholder="Ingresá el motivo de la inactivación"></textarea>
+        @if (fieldError('motivo'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+    } @else {
+      <app-alert variant="info" title="Reactivar material" message="El material volverá a estar disponible para la venta." />
+    }
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarStatusModal()">Cancelar</button>
+    <button
+      app-button
+      [variant]="statusMode() === 'deactivate' ? 'destructive' : 'default'"
+      type="button"
+      [disabled]="saving()"
+      (click)="guardarEstado()"
+    >
+      {{ saving() ? 'Procesando…' : (statusMode() === 'deactivate' ? 'Inactivar' : 'Activar') }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Categoría de materiales: alta / edición -->
+<app-modal
+  [open]="categoriaModalOpen()"
+  [title]="isEditCategoria() ? 'Editar categoría' : 'Nueva categoría'"
+  subtitle="Las categorías agrupan materiales del catálogo."
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarCategoriaModal()"
+>
+  <form [formGroup]="categoriaForm" class="space-y-5" (ngSubmit)="guardarCategoria()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo guardar" [message]="apiError.message" />
+    }
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Nombre *</label>
+      <input app-input type="text" formControlName="nombre" placeholder="Ej. Cuadernillos" />
+      @if (fieldError('nombre'); as message) {
+        <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+      }
+    </div>
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Descripción</label>
+      <textarea app-textarea rows="3" formControlName="descripcion" placeholder="Descripción opcional"></textarea>
+    </div>
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarCategoriaModal()">Cancelar</button>
+    <button app-button type="button" [disabled]="saving()" (click)="guardarCategoria()">
+      {{ saving() ? 'Guardando…' : 'Guardar' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Categoría de materiales: activar / desactivar -->
+<app-modal
+  [open]="categoriaStatusOpen()"
+  [title]="categoriaStatusMode() === 'deactivate' ? 'Desactivar categoría' : 'Activar categoría'"
+  [subtitle]="categoriaStatusTarget()?.nombre ?? ''"
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarCategoriaStatusModal()"
+>
+  <form [formGroup]="categoriaStatusForm" class="space-y-5" (ngSubmit)="guardarEstadoCategoria()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo cambiar el estado" [message]="apiError.message" />
+    }
+
+    @if (categoriaStatusMode() === 'deactivate') {
+      <app-alert
+        variant="warning"
+        title="Requisito de desactivación"
+        message="Solo se puede desactivar una categoría sin materiales activos."
+      />
+      @if ((categoriaStatusTarget()?.materiales_activos_count ?? 0) > 0) {
+        <p class="text-sm text-warning-700 dark:text-warning-400">
+          Materiales activos en esta categoría: {{ categoriaStatusTarget()?.materiales_activos_count }}
+        </p>
+      }
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo *</label>
+        <textarea app-textarea rows="3" formControlName="motivo" placeholder="Ingresá el motivo de la desactivación"></textarea>
+        @if (fieldError('motivo'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+    } @else {
+      <app-alert variant="info" title="Reactivar categoría" message="La categoría volverá a estar disponible para nuevos materiales." />
+    }
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarCategoriaStatusModal()">Cancelar</button>
+    <button
+      app-button
+      [variant]="categoriaStatusMode() === 'deactivate' ? 'destructive' : 'default'"
+      type="button"
+      [disabled]="saving()"
+      (click)="guardarEstadoCategoria()"
+    >
+      {{ saving() ? 'Procesando…' : (categoriaStatusMode() === 'deactivate' ? 'Desactivar' : 'Activar') }}
+    </button>
+  </div>
+</app-modal>

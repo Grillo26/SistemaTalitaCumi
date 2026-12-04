@@ -5,8 +5,8 @@ namespace App\Modules\Pagos\Enums;
 /**
  * Entidades que pueden originar un pago (08.01/RN-007).
  *
- * Cada valor corresponde a una columna FK de `pago`. `venta_material` queda
- * reservado para 10.3: hoy responde 503 y nunca crea un pago.
+ * Cada valor corresponde a una columna FK de `pago`. 10.3 conecta
+ * `venta_material`; los demás tipos siguen pendientes de sus módulos.
  */
 enum TipoEntidadPago: string
 {
@@ -37,13 +37,13 @@ enum TipoEntidadPago: string
             self::PAQUETE_SESIONES => 'paquete_sesiones_id',
             self::ATENCION_ENTREVISTA => 'atencion_entrevista_id',
             self::ATENCION_DIAGNOSTICO => 'atencion_diagnostico_id',
-            self::VENTA_MATERIAL => null,
+            self::VENTA_MATERIAL => 'venta_material_id',
         };
     }
 
     public function disponibleEnEtapa(): bool
     {
-        return $this !== self::VENTA_MATERIAL;
+        return true;
     }
 
     /**

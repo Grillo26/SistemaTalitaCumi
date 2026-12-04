@@ -167,16 +167,16 @@ final class PagoListadoTest extends PagosTestCase
         $this->assertSame(['efectivo', 'qr'], $codigos);
 
         $tipos = collect($this->getJson('/api/pagos/opciones')->json('data.tipos_entidad'));
-        $this->assertFalse($tipos->firstWhere('codigo', TipoEntidadPago::VENTA_MATERIAL->value)['disponible']);
+        $this->assertTrue($tipos->firstWhere('codigo', TipoEntidadPago::VENTA_MATERIAL->value)['disponible']);
     }
 
-    public function test_entity_search_is_503_until_a_payable_module_is_connected(): void
+    public function test_entity_search_returns_an_empty_list_when_there_are_no_sales(): void
     {
         $this->escenarioPaquete('recepcion');
 
-        $this->getJson('/api/pagos/buscar-entidades?q=Ana')
-            ->assertStatus(503)
-            ->assertJsonPath('code', 'MODULO_NO_DISPONIBLE');
+        $this->getJson('/api/pagos/buscar-entidades?q=ZZSinVentas')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
     }
 
     public function test_entity_search_is_limited_to_accessible_branches(): void

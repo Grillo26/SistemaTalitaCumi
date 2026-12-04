@@ -2,12 +2,12 @@
 
 namespace Tests\Feature\Modules\Pagos;
 
+use App\Modules\Inventario\Contracts\EloquentVentaMaterialAnulacion;
 use App\Modules\Pagos\Contracts\Anulaciones\AnulacionesReporteContract;
 use App\Modules\Pagos\Contracts\Anulaciones\VentaMaterialAnulacionContract;
-use LogicException;
 
 /**
- * [08.04/RF-013] Contratos expuestos a 9.1 y stub explícito de 10.3.
+ * [08.04/RF-013] Contratos expuestos a 9.1 y anulación real de 10.3.
  */
 final class AnulacionContratosTest extends AnulacionTestCase
 {
@@ -28,13 +28,11 @@ final class AnulacionContratosTest extends AnulacionTestCase
         $this->assertSame('error_monto', $reporte->anulacionesPorMotivo($branchId, '2026-11-25', '2026-11-25')[0]['motivo_codigo']);
     }
 
-    public function test_sale_of_materials_contract_is_a_fail_closed_stub(): void
+    public function test_sale_of_materials_contract_is_implemented_by_10_3(): void
     {
         $contrato = app(VentaMaterialAnulacionContract::class);
 
-        $this->assertFalse($contrato->disponible());
-
-        $this->expectException(LogicException::class);
-        $contrato->registrarDevolucionPorAnulacion(1, 1, 'otro', null, 1);
+        $this->assertInstanceOf(EloquentVentaMaterialAnulacion::class, $contrato);
+        $this->assertTrue($contrato->disponible());
     }
 }

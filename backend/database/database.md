@@ -669,45 +669,114 @@ erDiagram
     tutor ||--o{ alerta_proximo_pago_atencion : "contacta"
 ```
 
-### Inventario y ventas (preliminar)
+### Inventario y ventas
 
 ```mermaid
 erDiagram
+    inventario_categoria {
+        bigint id PK
+        varchar nombre
+        boolean activo
+        int version
+    }
     inventario_general {
         bigint id PK
         bigint sucursal_id FK
+        bigint categoria_id FK
         varchar nombre
-        varchar categoria
+        varchar unidad
         int cantidad
+        varchar estado
+        date ultimo_conteo
+        int version
+    }
+    inventario_conteo {
+        bigint id PK
+        bigint articulo_id FK
+        int cantidad
+        varchar estado
+        date fecha
+        text motivo
+        bigint usuario_id FK
+    }
+    material_categoria {
+        bigint id PK
+        varchar nombre
+        boolean activo
+        int version
     }
     material_didactico {
         bigint id PK
+        bigint categoria_id FK
         varchar nombre
         numeric precio
-        int stock
+        int stock_minimo
         boolean activo
+        int version
+    }
+    material_stock_sucursal {
+        bigint id PK
+        bigint material_id FK
+        bigint sucursal_id FK
+        int stock
+        int version
+    }
+    material_precio_historial {
+        bigint id PK
+        bigint material_id FK
+        numeric precio_anterior
+        numeric precio_nuevo
+        date vigente_desde
+        bigint usuario_id FK
+    }
+    material_stock_movimiento {
+        bigint id PK
+        bigint material_id FK
+        bigint sucursal_id FK
+        varchar tipo
+        int cantidad
+        int stock_anterior
+        int stock_nuevo
+        bigint usuario_id FK
     }
     venta_material {
         bigint id PK
         bigint sucursal_id FK
         bigint paciente_id FK
         bigint tutor_id FK
+        varchar comprador_nombre
         numeric total
+        varchar estado
+        date fecha_venta
+        uuid grupo_pago_id
+        varchar clave_idempotencia
+        bigint usuario_id FK
+        timestamptz anulada_en
     }
     venta_material_detalle {
         bigint id PK
         bigint venta_material_id FK
-        bigint material_didactico_id FK
+        bigint material_id FK
+        varchar nombre_snapshot
         int cantidad
         numeric precio_unitario
         numeric subtotal
     }
 
+    inventario_categoria ||--o{ inventario_general : "agrupa"
     sucursal ||--o{ inventario_general : "tiene"
+    inventario_general ||--o{ inventario_conteo : "historial"
+    material_categoria ||--o{ material_didactico : "agrupa"
+    material_didactico ||--o{ material_stock_sucursal : "stock por sucursal"
+    sucursal ||--o{ material_stock_sucursal : "almacena"
+    material_didactico ||--o{ material_precio_historial : "historial de precios"
+    material_didactico ||--o{ material_stock_movimiento : "movimientos"
+    sucursal ||--o{ material_stock_movimiento : "movimientos"
     sucursal ||--o{ venta_material : "registra"
     paciente |o--o{ venta_material : "compra"
     venta_material ||--o{ venta_material_detalle : "contiene"
     material_didactico ||--o{ venta_material_detalle : "vendido en"
+    venta_material ||--o{ pago : "se cobra"
 ```
 
 ### Evaluaciones y resultados (clínico)
@@ -1850,7 +1919,7 @@ Timestamps: `created_at`, `updated_at`. Seeder `MedioPagoSeeder`.
 | `paquete_sesiones_id` | `bigint` | sí | `FK → paquete_sesiones` |  |
 | `atencion_entrevista_id` | `bigint` | sí | `FK → atencion_entrevista` |  |
 | `atencion_diagnostico_id` | `bigint` | sí | `FK → atencion_diagnostico` |  |
-| `venta_material_id` | `bigint` | sí | sin FK | `CHECK IS NULL` hasta 10.3 |
+| `venta_material_id` | `bigint` | sí | `FK → venta_material` | 10.3: venta pagada en una transacción |
 | `entidad_referencia_snapshot` | `varchar(255)` |  |  |  |
 | `monto_esperado_snapshot` | `numeric(12,2)` |  | `CHECK >= 0` |  |
 | `monto` | `numeric(12,2)` |  | `CHECK > 0` |  |
@@ -1869,7 +1938,7 @@ Timestamps: `created_at`, `updated_at`. Seeder `MedioPagoSeeder`.
 | `usuario_registro_id` | `bigint` |  | `FK → users` |  |
 
 Índices: `(sucursal_id, fecha_pago)`, `(sucursal_id, estado, fecha_pago)`, `(paciente_id, fecha_pago)`, `(grupo_pago_id)`, un índice por cada FK de entidad, `(medio_pago)` y `(usuario_registro_id)`.
-CHECK de PostgreSQL: exactamente una entidad vinculada; `venta_material_id IS NULL`; motivo obligatorio con fecha futura; referencia obligatoria con QR.
+CHECK de PostgreSQL: exactamente una entidad vinculada (incluye `venta_material_id` desde 10.3); motivo obligatorio con fecha futura; referencia obligatoria con QR.
 Trigger `tg_pago_inmutable` (PostgreSQL): bloquea `DELETE` y cualquier `UPDATE` distinto de `vigente → anulado` sobre las columnas financieras.
 Timestamps: `created_at`, `updated_at`.
 
@@ -1882,7 +1951,7 @@ La anulación 1:1 vive en `pago_anulacion`; `pago` conserva el estado y los camp
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
-| `codigo` | `varchar(30)` |  | `UNIQUE` | `error_monto`, `error_medio`, `cobro_duplicado`, `qr_no_acreditado`, `cheque_sin_fondo`, `otro` |
+| `codigo` | `varchar(30)` |  | `UNIQUE` | `error_monto`, `error_medio`, `cobro_duplicado`, `qr_no_acreditado`, `cheque_sin_fondo`, `devolucion_material`, `otro` |
 | `nombre` | `varchar(100)` |  |  |  |
 | `descripcion` | `text` | sí |  |  |
 | `requiere_observacion` | `boolean` |  | `DEFAULT false` | `otro` = true (PROPUESTO - VALIDAR) |
@@ -1890,7 +1959,7 @@ La anulación 1:1 vive en `pago_anulacion`; `pago` conserva el estado y los camp
 | `orden` | `smallint` |  | `DEFAULT 0` |  |
 | `created_at` / `updated_at` | `timestamptz` |  |  |  |
 
-Seeder `MotivoAnulacionSeeder`, idempotente por código. **No** siembra `devolucion_material`: depende de 10.3.
+Seeder `MotivoAnulacionSeeder` para los motivos generales y `VentasMotivoAnulacionSeeder` para `devolucion_material` (10.3). Ambos son idempotentes por código.
 
 #### `pago_anulacion` — Anulación 1:1 de un pago
 
@@ -1943,14 +2012,14 @@ La caja se atribuye por `fecha_imputacion`: la fecha del pago si su caja no exis
 | `grupo_pago_id` | `uuid` |  | índice |
 | `created_at` | `timestamptz` |  | `DEFAULT now()` |
 
-#### `comprobante` — Comprobantes de pago y anulación
+#### `comprobante` — Comprobantes de pago, venta y anulación
 
-*Documento.* Snapshot inmutable de lo que se imprime. No guarda PDFs; el PDF se genera bajo demanda. Un comprobante de pago por pago; uno de anulación por pago. El original y las reimpresiones se registran en `comprobante_entrega`.
+*Documento.* Snapshot inmutable de lo que se imprime. No guarda PDFs; el PDF se genera bajo demanda. Un comprobante de pago/venta por pago; uno de anulación por pago. El original y las reimpresiones se registran en `comprobante_entrega`.
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
-| `tipo` | `varchar(20)` |  | `CHECK ('pago','anulacion')` |  |
+| `tipo` | `varchar(20)` |  | `CHECK ('pago','venta','anulacion')` | `venta` desde 10.3 |
 | `pago_id` | `bigint` |  | `FK → pago` |  |
 | `comprobante_origen_id` | `bigint` | sí | `FK → comprobante` | Obligatorio para anulación |
 | `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
@@ -1962,11 +2031,11 @@ La caja se atribuye por `fecha_imputacion`: la fecha del pago si su caja no exis
 | `contenido` | `jsonb` |  |  | Snapshot de impresión |
 | `created_at` | `timestamptz` |  |  |  |
 
-`UNIQUE (tipo, pago_id)`: un comprobante de pago y uno de anulación por pago.
+`UNIQUE (tipo, pago_id)`: un comprobante de pago/venta y uno de anulación por pago.
 Índices: `(sucursal_id, fecha_emision)`, `(paciente_id, fecha_emision)`, `(numero_visible)`.
 Trigger `tg_comprobante_inmutable` (PostgreSQL): bloquea UPDATE y DELETE. El modelo también lanza `LogicException`.
 
-`contenido` guarda solo lo que se imprime: centro, sucursal, número, fechas formateadas, nombres de paciente/tutor, concepto, período, monto y saldo formateados, medio, usuario, leyenda, moneda y logo congelado. Para anulación agrega `anulacion` (motivo, fecha, usuario) y `original` (número y fecha). **No** guarda CI, diagnóstico ni datos clínicos.
+`contenido` guarda solo lo que se imprime: centro, sucursal, número, fechas formateadas, nombres de paciente/tutor, concepto, período, monto y saldo formateados, medio, usuario, leyenda, moneda y logo congelado. Para ventas agrega `items` (material, cantidad, precio y subtotal) y `comprador`. Para anulación agrega `anulacion` (motivo, fecha, usuario) y `original` (número y fecha). **No** guarda CI, diagnóstico ni datos clínicos.
 
 #### `comprobante_entrega` — Entregas original/reimpresión
 
@@ -2194,69 +2263,179 @@ Timestamps: `created_at`, `updated_at`. Índices `(sucursal_id, atendida_en)`, `
 
 ---
 
-### Inventario y ventas (preliminar — refinar cuando se documente el módulo 10)
+### Inventario y ventas
 
-#### `inventario_general` — Inventario general
+#### `inventario_categoria` — Categorías del inventario general
 
-*Documento.* Conteo de limpieza e inmobiliario. No se vende.
+*Catálogo.* Agrupa los artículos de uso interno. No se elimina: se activa o desactiva.
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
-| `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
-| `nombre` | `varchar(200)` |  |  |  |
-| `categoria` | `varchar(50)` |  |  |  |
-| `cantidad` | `int` |  | `DEFAULT 0` |  |
-| `unidad` | `varchar(20)` | sí |  |  |
-| `notas` | `text` | sí |  |  |
+| `nombre` | `varchar(100)` |  | `UNIQUE normalizado` | Sin duplicados por mayúsculas/espacios |
+| `descripcion` | `text` | sí |  |  |
+| `activo` | `boolean` |  | `DEFAULT true` |  |
+| `version` | `int` |  | `DEFAULT 1` | Concurrencia optimista |
+
+Timestamps: `created_at`, `updated_at`.
+
+#### `inventario_general` — Artículos del inventario general
+
+*Documento.* Solo conteo; no se vende ni se valora económicamente.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `sucursal_id` | `bigint` |  | `FK → sucursal ON DELETE RESTRICT` |  |
+| `categoria_id` | `bigint` |  | `FK → inventario_categoria ON DELETE RESTRICT` |  |
+| `nombre` | `varchar(200)` |  |  | Único por sucursal entre no dados de baja |
+| `descripcion` | `text` | sí |  |  |
+| `unidad` | `varchar(20)` | sí | `DEFAULT 'unidad'` |  |
+| `cantidad` | `int` |  | `DEFAULT 0`, `CHECK >= 0` | Conteo vigente |
+| `estado` | `varchar(20)` |  | `CHECK IN ('bueno','regular','danado','de_baja')` |  |
 | `ultimo_conteo` | `date` | sí |  |  |
+| `version` | `int` |  | `DEFAULT 1` | Concurrencia optimista |
+
+Timestamps: `created_at`, `updated_at`. Índice único parcial `(sucursal_id, lower(trim(nombre))) WHERE estado <> 'de_baja'`. Trigger `BEFORE DELETE` que impide borrar.
+
+#### `inventario_conteo` — Historial de conteos
+
+*Histórico.* Inmutable: no se actualiza ni se elimina.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `articulo_id` | `bigint` |  | `FK → inventario_general ON DELETE RESTRICT` |  |
+| `cantidad` | `int` |  | `CHECK >= 0` |  |
+| `estado` | `varchar(20)` |  | `CHECK IN (...)` | `de_baja` solo por la acción de baja |
+| `fecha` | `date` |  |  |  |
+| `observaciones` | `text` | sí |  |  |
+| `motivo` | `text` | sí |  | Obligatorio cuando `estado = 'de_baja'` |
+| `usuario_id` | `bigint` |  | `FK → users ON DELETE RESTRICT` |  |
+
+Timestamps: `created_at`, `updated_at`. Trigger `BEFORE UPDATE OR DELETE` que impide modificar el histórico.
+
+#### `material_categoria` — Categorías de materiales
+
+*Catálogo.* Agrupa los materiales didácticos. No se elimina: se activa o desactiva.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `nombre` | `varchar(100)` |  | `UNIQUE normalizado` | Sin duplicados por mayúsculas/espacios |
+| `descripcion` | `text` | sí |  |  |
+| `activo` | `boolean` |  | `DEFAULT true` |  |
+| `version` | `int` |  | `DEFAULT 1` | Concurrencia optimista |
 
 Timestamps: `created_at`, `updated_at`.
 
 #### `material_didactico` — Materiales didácticos
 
-*Maestro.* Se venden y descuentan stock.
+*Catálogo global.* Se venden con stock por sucursal y precio vigente global.
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
-| `nombre` | `varchar(200)` |  |  |  |
+| `categoria_id` | `bigint` |  | `FK → material_categoria` |  |
+| `nombre` | `varchar(200)` |  | `UNIQUE normalizado` |  |
 | `descripcion` | `text` | sí |  |  |
-| `precio` | `numeric(12,2)` |  | `CHECK >= 0` |  |
-| `stock` | `int` |  | `DEFAULT 0` |  |
+| `precio` | `numeric(12,2)` |  | `CHECK > 0` | Precio vigente |
+| `stock_minimo` | `int` |  | `DEFAULT 0`, `CHECK >= 0` | Alerta de stock bajo |
 | `activo` | `boolean` |  | `DEFAULT true` |  |
+| `version` | `int` |  | `DEFAULT 1` | Concurrencia optimista |
 
-Timestamps: `created_at`, `updated_at`. Soft delete: `deleted_at`.
+Timestamps: `created_at`, `updated_at`. Trigger `BEFORE DELETE` que impide borrar.
+
+#### `material_stock_sucursal` — Stock por sucursal
+
+*Detalle.* Stock actual de un material en una sucursal.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `material_id` | `bigint` |  | `FK → material_didactico` |  |
+| `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
+| `stock` | `int` |  | `DEFAULT 0`, `CHECK >= 0` |  |
+| `version` | `int` |  | `DEFAULT 1` | Concurrencia optimista |
+
+`UNIQUE (material_id, sucursal_id)`. Timestamps: `created_at`, `updated_at`.
+
+#### `material_precio_historial` — Historial de precios
+
+*Histórico.* Inmutable.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `material_id` | `bigint` |  | `FK → material_didactico` |  |
+| `precio_anterior` | `numeric(12,2)` | sí | `CHECK > 0` | `NULL` en el precio inicial |
+| `precio_nuevo` | `numeric(12,2)` |  | `CHECK > 0` |  |
+| `vigente_desde` | `date` |  |  |  |
+| `motivo` | `text` | sí |  |  |
+| `usuario_id` | `bigint` |  | `FK → users` |  |
+
+Solo `created_at`. Trigger `BEFORE UPDATE OR DELETE` que impide modificar el histórico.
+
+#### `material_stock_movimiento` — Movimientos de stock
+
+*Histórico.* Inmutable. Registra ventas y reposiciones de 10.3 además de ajustes manuales.
+
+| Columna | Tipo | Null | Restricciones | Nota |
+|---|---|---|---|---|
+| `id` | `bigint` |  | `PK identity` |  |
+| `material_id` | `bigint` |  | `FK → material_didactico` |  |
+| `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
+| `tipo` | `varchar(20)` |  | `inicial`, `ajuste`, `venta`, `anulacion` |  |
+| `cantidad` | `int` |  | `CHECK <> 0` | Positiva entra, negativa sale |
+| `stock_anterior` | `int` |  | `CHECK >= 0` |  |
+| `stock_nuevo` | `int` |  | `CHECK >= 0` |  |
+| `motivo` | `text` | sí |  | Obligatorio en `ajuste` |
+| `referencia_tipo` | `varchar(50)` | sí |  |  |
+| `referencia_id` | `bigint` | sí |  |  |
+| `usuario_id` | `bigint` |  | `FK → users` |  |
+
+Solo `created_at`. Trigger `BEFORE UPDATE OR DELETE` que impide modificar los movimientos.
 
 #### `venta_material` — Ventas de materiales
 
-*Documento.*
+*Documento comercial.* Se crea y paga en una sola transacción (10.3). No se edita ni se elimina: se anula con motivo y reposición de stock.
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
-| `sucursal_id` | `bigint` |  | `FK → sucursal` |  |
-| `paciente_id` | `bigint` | sí | `FK → paciente` |  |
-| `tutor_id` | `bigint` | sí | `FK → tutor` |  |
-| `total` | `numeric(12,2)` |  | `CHECK > 0` |  |
-| `usuario_id` | `bigint` |  | `FK → usuario` |  |
+| `sucursal_id` | `bigint` |  | `FK → sucursal ON DELETE RESTRICT` |  |
+| `paciente_id` | `bigint` |  | `FK → paciente ON DELETE RESTRICT` | Obligatorio |
+| `tutor_id` | `bigint` |  | `FK → tutor ON DELETE RESTRICT` | Obligatorio |
+| `comprador_nombre` | `varchar(200)` | sí |  | RF-016, opcional |
+| `total` | `numeric(12,2)` |  | `CHECK > 0` | Suma de subtotales |
+| `estado` | `varchar(20)` |  | `DEFAULT 'pagada'`, `CHECK IN ('pagada','anulada')` |  |
+| `fecha_venta` | `date` |  |  | Fecha local de la venta |
+| `grupo_pago_id` | `uuid` | sí |  | Grupo de pago creado por 8.1 |
+| `clave_idempotencia` | `varchar(80)` |  | `UNIQUE (usuario_id, clave_idempotencia)` | Evita ventas duplicadas |
+| `hash_solicitud` | `char(64)` |  |  | SHA-256 canónico de la solicitud |
+| `usuario_id` | `bigint` |  | `FK → users ON DELETE RESTRICT` |  |
+| `anulada_en` | `timestamptz` | sí |  |  |
+| `anulada_por` | `bigint` | sí | `FK → users ON DELETE RESTRICT` |  |
+| `motivo_anulacion` | `text` | sí |  | Código del motivo |
+| `observaciones_anulacion` | `text` | sí |  |  |
 
-Timestamps: `created_at`.
+Timestamps: `created_at`, `updated_at`. CHECK de PostgreSQL: total positivo, estado válido y anulación completa (fecha, usuario y motivo). Trigger `BEFORE DELETE` que impide borrar.
 
 #### `venta_material_detalle` — Líneas de venta
 
-*Detalle.*
+*Detalle inmutable.*
 
 | Columna | Tipo | Null | Restricciones | Nota |
 |---|---|---|---|---|
 | `id` | `bigint` |  | `PK identity` |  |
-| `venta_material_id` | `bigint` |  | `FK → venta_material` |  |
-| `material_didactico_id` | `bigint` |  | `FK → material_didactico` |  |
+| `venta_material_id` | `bigint` |  | `FK → venta_material ON DELETE RESTRICT` |  |
+| `material_id` | `bigint` |  | `FK → material_didactico ON DELETE RESTRICT` |  |
+| `nombre_snapshot` | `varchar(200)` |  |  | Nombre al momento de la venta |
+| `precio_unitario` | `numeric(12,2)` |  | `CHECK > 0` | Precio al momento de la venta |
 | `cantidad` | `int` |  | `CHECK > 0` |  |
-| `precio_unitario` | `numeric(12,2)` |  | `CHECK >= 0` |  |
-| `subtotal` | `numeric(12,2)` |  | `CHECK > 0` |  |
+| `subtotal` | `numeric(12,2)` |  | `CHECK > 0` | `precio_unitario × cantidad` |
 
-Sin timestamps.
+`UNIQUE (venta_material_id, material_id)`. Solo `created_at`. Trigger `BEFORE UPDATE OR DELETE` que impide modificar el detalle.
 
 ---
 

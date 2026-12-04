@@ -33,7 +33,7 @@ final class ComprobanteViewModelFactory
             tipo: $comprobante->tipo,
             contenido: $contenido,
             marca: $marca,
-            anulado: $anulado && $comprobante->tipo->value === 'pago',
+            anulado: $anulado && in_array($comprobante->tipo->value, ['pago', 'venta'], true),
             fechaReimpresion: $reimpresionEn !== null
                 ? ComprobanteDateFormatter::fechaHora($reimpresionEn, $zona)
                 : null,

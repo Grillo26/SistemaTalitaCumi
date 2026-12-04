@@ -107,7 +107,9 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/catalogo-servicios/tarifas` | Tarifas y categorías: vigencias, precios y consulta aplicable |
 | `/catalogo-servicios/tipos-diagnostico` | Tipos de diagnóstico: especialidades requeridas, días estimados y estado |
 | `/profesionales` | Profesionales: directorio, especialidades y sucursales |
-| `/inventario` | Inventario |
+| `/inventario` | Inventario general: artículos por sucursal, categorías, conteos y exportación (10.1) |
+| `/inventario/materiales` | Materiales didácticos: catálogo, precios, stock por sucursal, categorías y exportación (10.2) |
+| `/inventario/ventas` | Ventas de materiales: registro con pago, comprobante, caja, listado y anulación (10.3) |
 | `/configuracion` | Redirige a `/organizacion/configuracion` |
 | `/organizacion/sucursales` | Organización y sucursales |
 | `/organizacion/salas-ambientes` | Salas y ambientes |
@@ -116,7 +118,7 @@ Todas las rutas están dentro del layout principal y protegidas por `authGuard`.
 | `/seguridad/roles-permisos` | Matriz de roles y permisos |
 | `/seguridad/bitacora` | Consulta y reconstrucción de bitácora |
 
-Las rutas `/pacientes`, `/profesionales`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales`, `/reportes/ingresos`, `/reportes/alertas`, `/reportes/vencimientos`, `/reportes/servicios-profesionales` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso.
+Las rutas `/pacientes`, `/profesionales`, `/inventario`, `/inventario/materiales`, `/inventario/ventas`, `/organizacion/sucursales`, `/organizacion/salas-ambientes`, `/organizacion/configuracion`, `/seguridad/usuarios`, `/seguridad/roles-permisos`, `/seguridad/bitacora`, `/inscripciones-atenciones/salas-grupales`, `/reportes/ingresos`, `/reportes/alertas`, `/reportes/vencimientos`, `/reportes/servicios-profesionales` y `/agenda-turnos/agenda-semanal` ya están implementadas y consumen la API real del backend. Los módulos sin implementar muestran un estado vacío reutilizable (`app-module-placeholder`). `/pacientes` usa `permissionGuard` con `paciente.ver` y el sidebar oculta la entrada sin permiso; `/inventario` usa `inventario.ver`, `/inventario/materiales` usa `material.ver` y `/inventario/ventas` usa `venta.ver`.
 
 ### Páginas de referencia
 
@@ -2213,3 +2215,158 @@ Acciones reutilizadas: `POST /api/agenda-turnos/cambios-turnos/turnos/{id}/repro
 **Permisos de UI:** `reporte.analitica_ver` para ruta, opciones y consulta; `reporte.analitica_exportar` para exportar. Recepción no accede. El backend revalida permisos y sucursales.
 
 **Estado:** reporte, tabs, filtros, comparación, gráfico, desglose y exportaciones implementados contra la API real. `npm run build` pasa sin errores.
+
+---
+
+### 48. Inventario general (10.1)
+
+**Ruta:** `/inventario`, con carga diferida y `permissionGuard` `inventario.ver`.
+**Entrada de sidebar:** `Inventario` (visible con `inventario.ver`).
+
+**Archivos:**
+
+- `src/app/pages/inventario/inventario.page.ts` / `.html`
+- `src/app/pages/inventario/inventario.models.ts`
+- `src/app/pages/inventario/inventario.service.ts`
+- `src/app/pages/inventario/inventario.routes.ts`
+- `src/app/pages/inventario/inventario-date-input.component.ts`
+- Integración en `src/app/app.routes.ts` y `src/app/layout/shell/app-sidebar/app-sidebar.component.ts`
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/inventario/general/articulos` | Listado paginado con búsqueda, sucursal, categoría, estado, faltantes y orden |
+| GET | `/api/inventario/general/articulos/{id}` | Ficha del artículo |
+| GET | `/api/inventario/general/articulos/{id}/historial` | Historial paginado de conteos |
+| GET | `/api/inventario/general/opciones` | Categorías y sucursales accesibles |
+| POST | `/api/inventario/general/articulos` | Alta con conteo inicial |
+| PATCH | `/api/inventario/general/articulos/{id}` | Edición descriptiva con versión |
+| POST | `/api/inventario/general/articulos/{id}/conteos` | Registrar conteo |
+| POST | `/api/inventario/general/articulos/{id}/baja` | Dar de baja con motivo |
+| GET | `/api/inventario/general/articulos/exportar` | PDF o CSV/Excel del listado |
+| GET | `/api/inventario/general/articulos/{id}/historial/exportar` | PDF o CSV/Excel del historial |
+| GET/POST | `/api/inventario/general/categorias` | Listado y alta de categorías |
+| PATCH | `/api/inventario/general/categorias/{id}` | Edición de categoría |
+| POST | `/api/inventario/general/categorias/{id}/activar` | Activación |
+| POST | `/api/inventario/general/categorias/{id}/desactivar` | Desactivación con motivo |
+
+**Funcionalidad:**
+
+- Página con tabs **Inventario** y **Categorías**; la segunda solo aparece con `inventario_categoria.administrar`.
+- Tarjetas de resumen: artículos, faltantes, sin stock, dañados y de baja.
+- Listado paginado con búsqueda por nombre/descripción, filtros por sucursal, categoría y estado, y filtro “Solo faltantes”.
+- Orden por nombre, cantidad, estado y último conteo.
+- Alta/edición en modal; el alta registra el conteo inicial y la edición no modifica cantidad ni estado.
+- Ficha en modal con datos, estado, último conteo, versión e historial paginado.
+- Registro de conteo en modal con fecha Flatpickr, cantidad, estado y observaciones. El historial es inmutable y el motivo de la baja se conserva.
+- Baja con motivo obligatorio y advertencia de irreversibilidad.
+- Categorías: listado, alta, edición y activación/desactivación con motivo; no se eliminan y no se desactivan con artículos activos.
+- Exportación PDF y Excel (CSV compatible) del listado y del historial, respetando filtros.
+- Errores `422` por campo, `409` de concurrencia o categoría con artículos, `403`/`401` y `503` de PDF.
+
+**Permisos de UI:** `inventario.ver` para ruta, listado y ficha; `inventario.crear`, `inventario.editar`, `inventario.registrar_conteo`, `inventario.dar_baja` y `inventario.exportar` para acciones; `inventario_categoria.administrar` para la tab de categorías. Recepción solo consulta. El backend revalida permisos y alcance por sucursal.
+
+**Estado:** RF-001 a RF-014 implementados; `npm run build` pasa sin errores.
+
+---
+
+### 49. Materiales didácticos (10.2)
+
+**Ruta:** `/inventario/materiales`, con carga diferida y `permissionGuard` `material.ver`.
+**Entrada de sidebar:** `Inventario → Materiales didácticos` (visible con `material.ver`).
+
+**Archivos:**
+
+- `src/app/pages/inventario/materiales/materiales.page.ts` / `.html`
+- `src/app/pages/inventario/materiales/materiales.models.ts`
+- `src/app/pages/inventario/materiales/materiales.service.ts`
+- Reutiliza `src/app/pages/inventario/inventario-date-input.component.ts` para la fecha de vigencia.
+- Integración en `src/app/pages/inventario/inventario.routes.ts` y `src/app/layout/shell/app-sidebar/app-sidebar.component.ts`.
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/inventario/materiales` | Catálogo paginado por sucursal, categoría, estado y stock |
+| GET | `/api/inventario/materiales/opciones` | Categorías y sucursales accesibles |
+| GET | `/api/inventario/materiales/{id}` | Ficha con stock por sucursal |
+| GET | `/api/inventario/materiales/{id}/precios` | Historial de precios |
+| GET | `/api/inventario/materiales/{id}/stock/movimientos` | Movimientos de stock |
+| POST | `/api/inventario/materiales` | Alta con precio y stock inicial |
+| PATCH | `/api/inventario/materiales/{id}` | Edición descriptiva |
+| POST | `/api/inventario/materiales/{id}/precio` | Actualización de precio |
+| POST | `/api/inventario/materiales/{id}/stock` | Ajuste de stock |
+| POST | `/api/inventario/materiales/{id}/activar` / `desactivar` | Estado |
+| GET | `/api/inventario/materiales/exportar` | PDF o CSV/Excel |
+| GET/POST | `/api/inventario/materiales/categorias` | Categorías |
+| PATCH | `/api/inventario/materiales/categorias/{id}` | Edición de categoría |
+| POST | `/api/inventario/materiales/categorias/{id}/activar` / `desactivar` | Estado de categoría |
+
+**Funcionalidad:**
+
+- Selector de sucursal para consultar precio y stock.
+- Resumen: total, activos, inactivos, stock bajo y sin stock.
+- Filtros por búsqueda, categoría, estado y stock bajo/sin stock; orden por nombre, precio y stock.
+- Tabla con precio, stock actual, stock mínimo, estado, alerta y “Con ventas”.
+- Alta/edición de material; el alta permite cargar stock inicial por cada sucursal accesible.
+- Actualización de precio con fecha de vigencia e historial.
+- Ajuste manual de stock con motivo; el historial muestra stock anterior/nuevo y usuario.
+- Ficha con stock por sucursal, historial de precios y movimientos de stock.
+- Inactivación con motivo; el material inactivo no puede venderse. Reactivación disponible.
+- Categorías con alta, edición, activación/desactivación y conteo de materiales.
+- Material con ventas: solo se habilitan precio y estado; los datos descriptivos quedan bloqueados.
+- Exportación PDF/Excel del catálogo respetando la sucursal y los filtros.
+- Manejo de `422`, `409`, `403`/`401` y `503`.
+
+**Permisos de UI:** `material.ver` para consulta; `material.crear`, `material.editar`, `material.cambiar_precio`, `material.ajustar_stock`, `material.cambiar_estado` y `material.exportar` para acciones; `material_categoria.administrar` para la tab de categorías. Recepción solo consulta. El backend revalida permisos y alcance por sucursal.
+
+**Estado:** RF-001 a RF-014 implementados; contratos y tabla de movimientos integrados con 10.3. `npm run build` pasa sin errores.
+
+---
+
+### 50. Ventas de materiales (10.3)
+
+**Ruta:** `/inventario/ventas`, con carga diferida y `permissionGuard` `venta.ver`.
+**Entrada de sidebar:** `Inventario → Ventas de materiales` (visible con `venta.ver`).
+
+**Archivos:**
+
+- `src/app/pages/inventario/ventas/ventas.page.ts` / `.html`
+- `src/app/pages/inventario/ventas/ventas.models.ts`
+- `src/app/pages/inventario/ventas/ventas.service.ts`
+- `src/app/pages/inventario/ventas/ventas.routes.ts`
+- Reutiliza `inventario-date-input.component.ts`, `MaterialesService`, `PacientesService` y `ComprobanteViewerComponent`.
+- Integración en `inventario.routes.ts`, `app.routes.ts` y `app-sidebar.component.ts`.
+
+**API consumida:**
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/api/inventario/ventas` | Listado paginado con filtros |
+| GET | `/api/inventario/ventas/opciones` | Sucursales, pacientes/materiales con ventas, medios y motivos |
+| GET | `/api/inventario/ventas/{id}` | Detalle |
+| POST | `/api/inventario/ventas` | Registrar venta con pago |
+| GET | `/api/inventario/ventas/{id}/anulacion` | Vista previa del efecto |
+| POST | `/api/inventario/ventas/{id}/anulacion` | Anular con motivo |
+| GET | `/api/inventario/ventas/exportar` | PDF o CSV/Excel |
+| GET | `/api/pacientes/pacientes?search=...` | Búsqueda de paciente para la venta |
+| GET | `/api/pacientes/pacientes/{id}/tutores` | Tutores del paciente |
+| GET | `/api/inventario/materiales?sucursal_id=...` | Materiales activos con stock y precio |
+
+**Funcionalidad:**
+
+- Resumen: ventas, pagadas, anuladas, ingreso vigente y monto anulado.
+- Filtros por sucursal, búsqueda, paciente, material, estado y período.
+- Registro en modal: sucursal, búsqueda de paciente, tutor principal, comprador opcional, búsqueda de materiales con stock, cantidades, total y medio de pago efectivo/QR.
+- Validación local de 1 a 5 materiales, stock disponible, cantidades enteras y referencia QR obligatoria.
+- Clave de idempotencia generada al abrir el modal y regenerada solo ante conflicto.
+- Detalle con materiales, cantidades, precios, pago y estado; visor de comprobante reutilizado.
+- Anulación con motivo, observaciones y confirmación del `efecto_hash`; muestra saldo y caja antes/después.
+- Exportación PDF/Excel respetando los filtros.
+- Listado de comprobantes `tipo=venta` disponible en el filtro de 8.2.
+- Manejo de `422`, `409`, `403`/`401` y `503`.
+
+**Permisos de UI:** `venta.ver` para ruta, listado y detalle; `venta.crear` para registrar; `venta.anular` para anular; `venta.exportar` para exportar. Recepción registra ventas, Administración anula y exporta. El backend revalida permisos y alcance por sucursal.
+
+**Estado:** RF-001 a RF-016 implementados; `npm run build` y `tsc --noEmit` pasan sin errores.

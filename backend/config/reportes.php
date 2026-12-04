@@ -13,11 +13,10 @@ return [
     'max_rango_dias' => (int) env('REPORTES_MAX_RANGO_DIAS', 366),
 
     /*
-    | 10.3 todavía no existe. Cuando habilite `pago.venta_material_id`, se
-    | cambia esta bandera para que el concepto deje de mostrarse como no
-    | disponible.
+    | Ventas de materiales (10.3): al habilitarse `pago.venta_material_id`,
+    | el concepto deja de mostrarse como no disponible en 9.1.
     */
-    'ventas_materiales_habilitadas' => (bool) env('REPORTES_VENTAS_MATERIALES', false),
+    'ventas_materiales_habilitadas' => (bool) env('REPORTES_VENTAS_MATERIALES', true),
 
     'pdf' => [
         'papel' => env('REPORTES_PDF_PAPEL', 'a4'),

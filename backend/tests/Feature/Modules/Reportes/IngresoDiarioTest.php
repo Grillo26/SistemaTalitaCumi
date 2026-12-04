@@ -26,7 +26,7 @@ final class IngresoDiarioTest extends ReportesTestCase
             ->assertJsonPath('data.resumen.bruto', '1500.00')
             ->assertJsonPath('data.resumen.anulado', '0.00')
             ->assertJsonPath('data.resumen.neto', '1500.00')
-            ->assertJsonPath('data.resumen.ventas_materiales.disponible', false)
+            ->assertJsonPath('data.resumen.ventas_materiales.disponible', true)
             ->assertJsonPath('can.ver', true)
             ->assertJsonPath('can.exportar', true);
 
@@ -152,7 +152,7 @@ final class IngresoDiarioTest extends ReportesTestCase
             ->firstWhere('concepto', 'venta_material');
 
         $this->assertNotNull($material);
-        $this->assertFalse($material['disponible']);
+        $this->assertTrue($material['disponible']);
         $this->assertSame('0.00', $material['neto']);
     }
 

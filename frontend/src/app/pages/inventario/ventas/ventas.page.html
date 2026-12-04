@@ -1,0 +1,647 @@
+<div class="space-y-5 sm:space-y-6">
+  <app-page-breadcrumb pageTitle="Ventas de materiales" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">Ventas de materiales</h1>
+      <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
+        Venta de materiales didácticos con descuento automático de stock, pago en efectivo o QR,
+        comprobante no fiscal y registro en la caja del día.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      @if (abilities().create) {
+        <button app-button type="button" [disabled]="!puedeRegistrar()" (click)="abrirRegistro()">
+          Nueva venta
+        </button>
+      }
+      @if (abilities().export) {
+        @if (abilities().pdf) {
+          <button
+            app-button
+            variant="outline"
+            type="button"
+            [disabled]="exporting() !== null"
+            (click)="exportar('pdf')"
+          >
+            {{ exporting() === 'pdf' ? 'Generando PDF…' : 'Exportar PDF' }}
+          </button>
+        }
+        <button
+          app-button
+          variant="outline"
+          type="button"
+          [disabled]="exporting() !== null"
+          (click)="exportar('excel')"
+        >
+          {{ exporting() === 'excel' ? 'Generando Excel…' : 'Exportar Excel (CSV)' }}
+        </button>
+      }
+    </div>
+  </div>
+
+  @if (error(); as message) {
+    <app-alert variant="error" title="No se pudieron cargar las ventas" [message]="message" />
+  }
+
+  <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <p class="text-sm text-gray-500 dark:text-gray-400">Ventas</p>
+      <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">{{ resumen().total }}</p>
+    </div>
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <p class="text-sm text-gray-500 dark:text-gray-400">Pagadas</p>
+      <p class="mt-1 text-2xl font-semibold text-success-600">{{ resumen().pagadas }}</p>
+    </div>
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <p class="text-sm text-gray-500 dark:text-gray-400">Anuladas</p>
+      <p class="mt-1 text-2xl font-semibold text-error-600">{{ resumen().anuladas }}</p>
+    </div>
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <p class="text-sm text-gray-500 dark:text-gray-400">Ingreso vigente</p>
+      <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">{{ formatBs(resumen().monto_pagado) }}</p>
+    </div>
+    <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+      <p class="text-sm text-gray-500 dark:text-gray-400">Monto anulado</p>
+      <p class="mt-1 text-2xl font-semibold text-gray-500">{{ formatBs(resumen().monto_anulado) }}</p>
+    </div>
+  </div>
+
+  <app-component-card title="Filtros">
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</label>
+        <app-select-field
+          [options]="branchOptions()"
+          [value]="filters.sucursal_id"
+          ariaLabel="Filtrar por sucursal"
+          (valueChange)="filters.sucursal_id = $event; aplicarFiltros()"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Buscar</label>
+        <input
+          app-input
+          type="search"
+          placeholder="Paciente, comprador o número de venta"
+          [(ngModel)]="filters.search"
+          (keyup.enter)="aplicarFiltros()"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Paciente</label>
+        <app-select-field
+          [options]="pacienteFilterOptions()"
+          [value]="filters.paciente_id"
+          ariaLabel="Filtrar por paciente"
+          (valueChange)="filters.paciente_id = $event; aplicarFiltros()"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Material</label>
+        <app-select-field
+          [options]="materialFilterOptions()"
+          [value]="filters.material_id"
+          ariaLabel="Filtrar por material"
+          (valueChange)="filters.material_id = $event; aplicarFiltros()"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado</label>
+        <app-select-field
+          [options]="estadoOptions"
+          [value]="filters.estado"
+          ariaLabel="Filtrar por estado"
+          (valueChange)="cambiarEstadoFiltro($event)"
+        />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Desde</label>
+        <app-inventario-date-input ariaLabel="Fecha desde" [(ngModel)]="filters.periodo_desde" />
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Hasta</label>
+        <app-inventario-date-input ariaLabel="Fecha hasta" [(ngModel)]="filters.periodo_hasta" />
+      </div>
+      <div class="flex items-end gap-2">
+        <button app-button type="button" (click)="aplicarFiltros()">Aplicar</button>
+        <button app-button variant="outline" type="button" (click)="limpiarFiltros()">Limpiar</button>
+      </div>
+    </div>
+  </app-component-card>
+
+  <app-component-card title="Ventas">
+    <div class="overflow-x-auto">
+      <table app-table class="min-w-full">
+        <thead app-table-header>
+          <tr app-table-row>
+            <th app-table-cell>Venta</th>
+            <th app-table-cell>Fecha</th>
+            <th app-table-cell>Paciente</th>
+            <th app-table-cell>Comprador</th>
+            <th app-table-cell>Materiales</th>
+            <th app-table-cell>Total</th>
+            <th app-table-cell>Pago</th>
+            <th app-table-cell>Estado</th>
+            <th app-table-cell class="text-right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody app-table-body>
+          @if (loading()) {
+            <tr app-table-row>
+              <td app-table-cell colspan="9" class="py-8 text-center text-sm text-gray-500">
+                Cargando ventas…
+              </td>
+            </tr>
+          } @else if (rows().length === 0) {
+            <tr app-table-row>
+              <td app-table-cell colspan="9" class="py-8 text-center text-sm text-gray-500">
+                No hay ventas para los filtros seleccionados.
+              </td>
+            </tr>
+          } @else {
+            @for (row of rows(); track row.id) {
+              <tr app-table-row>
+                <td app-table-cell>
+                  <button
+                    type="button"
+                    class="text-left font-medium text-gray-800 hover:text-brand-600 dark:text-white/90 dark:hover:text-brand-400"
+                    (click)="abrirDetalle(row)"
+                  >
+                    #{{ row.id }}
+                  </button>
+                </td>
+                <td app-table-cell class="whitespace-nowrap text-sm text-gray-700 dark:text-gray-300">
+                  {{ formatFecha(row.fecha_venta) }}
+                </td>
+                <td app-table-cell>
+                  <span class="text-sm text-gray-700 dark:text-gray-300">{{ row.paciente?.nombre ?? '—' }}</span>
+                  @if (row.paciente?.codigo) {
+                    <p class="text-xs text-gray-500">{{ row.paciente?.codigo }}</p>
+                  }
+                </td>
+                <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">
+                  {{ row.comprador_nombre || row.tutor?.nombre || '—' }}
+                </td>
+                <td app-table-cell>
+                  <div class="space-y-0.5">
+                    @for (detalle of row.detalles.slice(0, 2); track detalle.id) {
+                      <p class="text-xs text-gray-600 dark:text-gray-300">
+                        {{ detalle.cantidad }} × {{ detalle.nombre }}
+                      </p>
+                    }
+                    @if (row.detalles.length > 2) {
+                      <p class="text-xs text-gray-500">+{{ row.detalles.length - 2 }} más</p>
+                    }
+                  </div>
+                </td>
+                <td app-table-cell class="whitespace-nowrap text-sm font-medium text-gray-800 dark:text-white/90">
+                  {{ formatBs(row.total) }}
+                </td>
+                <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">
+                  {{ row.pago ? medioPagoLabel(row.pago.medio_pago) : '—' }}
+                  @if (row.pago?.referencia_pago) {
+                    <p class="text-xs text-gray-500">{{ row.pago?.referencia_pago }}</p>
+                  }
+                </td>
+                <td app-table-cell>
+                  <app-badge [color]="ventaEstadoColor(row.estado)" variant="light" size="sm">
+                    {{ row.estado_label }}
+                  </app-badge>
+                </td>
+                <td app-table-cell class="text-right">
+                  <button app-button variant="ghost" size="sm" type="button" (click)="abrirDetalle(row)">
+                    Ver detalle
+                  </button>
+                </td>
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (lastPage() > 1) {
+      <div class="mt-4 flex justify-end">
+        <app-pagination [currentPage]="page()" [totalPages]="lastPage()" (pageChange)="goToPage($event)" />
+      </div>
+    }
+  </app-component-card>
+</div>
+
+<app-modal [open]="registroOpen()" title="Registrar venta de materiales" size="xl" [showFooter]="true" (closed)="cerrarRegistro()">
+  <div modal-body class="space-y-6">
+    @if (formError(); as message) {
+      <app-alert variant="error" title="No se pudo registrar la venta" [message]="message" />
+    }
+
+    <section class="space-y-4">
+      <h3 class="text-sm font-semibold text-gray-800 dark:text-white/90">1. Sucursal y paciente</h3>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</label>
+          <app-select-field
+            [options]="branchOptions()"
+            [value]="sale().sucursal_id"
+            ariaLabel="Sucursal de la venta"
+            (valueChange)="actualizarSucursal($event)"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Comprador (opcional)</label>
+          <input
+            app-input
+            type="text"
+            placeholder="Nombre de quien compra"
+            [ngModel]="sale().comprador_nombre"
+            (ngModelChange)="actualizarSale('comprador_nombre', $event)"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Buscar paciente</label>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <input
+            app-input
+            type="search"
+            placeholder="Nombre, apellido o código"
+            [ngModel]="pacienteBusqueda()"
+            (ngModelChange)="pacienteBusqueda.set($event)"
+            (keyup.enter)="buscarPacientes()"
+          />
+          <button app-button variant="outline" type="button" [disabled]="buscandoPacientes()" (click)="buscarPacientes()">
+            {{ buscandoPacientes() ? 'Buscando…' : 'Buscar' }}
+          </button>
+        </div>
+
+        @if (pacienteSeleccionado(); as paciente) {
+          <div class="mt-2 rounded-xl border border-brand-200 bg-brand-50 p-3 dark:border-brand-500/30 dark:bg-brand-500/10">
+            <p class="text-sm font-medium text-brand-700 dark:text-brand-300">{{ paciente.nombre_completo }}</p>
+            <p class="text-xs text-brand-600 dark:text-brand-400">{{ paciente.codigo ?? 'Sin código' }} · {{ paciente.edad.etiqueta }}</p>
+          </div>
+        }
+
+        @if (tutorError(); as message) {
+          <p class="mt-2 text-xs text-error-600">{{ message }}</p>
+        }
+
+        @if (pacientesResultados().length > 0) {
+          <div class="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
+            @for (paciente of pacientesResultados(); track paciente.id) {
+              <button
+                type="button"
+                class="flex w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800"
+                (click)="seleccionarPaciente(paciente)"
+              >
+                <span>
+                  <span class="block text-sm font-medium text-gray-800 dark:text-white/90">{{ paciente.nombre_completo }}</span>
+                  <span class="block text-xs text-gray-500">{{ paciente.codigo ?? 'Sin código' }} · {{ paciente.edad.etiqueta }}</span>
+                </span>
+                <span class="text-xs text-brand-600">Seleccionar</span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Tutor responsable</label>
+          <app-select-field
+            [options]="tutorOptions()"
+            [value]="sale().tutor_id"
+            placeholder="Seleccioná un tutor"
+            ariaLabel="Tutor responsable"
+            [disabled]="tutorOptions().length === 0"
+            (valueChange)="actualizarSale('tutor_id', $event)"
+          />
+        </div>
+        <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Paciente obligatorio</p>
+          <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            La venta se asocia al paciente y a su tutor para trazabilidad y comprobante.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="space-y-4">
+      <h3 class="text-sm font-semibold text-gray-800 dark:text-white/90">2. Materiales</h3>
+
+      <div class="flex flex-col gap-2 sm:flex-row">
+        <input
+          app-input
+          type="search"
+          placeholder="Buscar material activo"
+          [ngModel]="materialBusqueda()"
+          (ngModelChange)="materialBusqueda.set($event)"
+          (keyup.enter)="buscarMateriales()"
+        />
+        <button app-button variant="outline" type="button" [disabled]="buscandoMateriales()" (click)="buscarMateriales()">
+          {{ buscandoMateriales() ? 'Buscando…' : 'Buscar materiales' }}
+        </button>
+      </div>
+
+      @if (materialError(); as message) {
+        <p class="text-xs text-error-600">{{ message }}</p>
+      }
+
+      @if (materialesResultados().length > 0) {
+        <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead app-table-header>
+              <tr app-table-row>
+                <th app-table-cell>Material</th>
+                <th app-table-cell>Precio</th>
+                <th app-table-cell>Stock</th>
+                <th app-table-cell class="text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody app-table-body>
+              @for (material of materialesResultados(); track material.id) {
+                <tr app-table-row>
+                  <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">{{ material.nombre }}</td>
+                  <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">{{ formatBs(material.precio) }}</td>
+                  <td app-table-cell class="text-sm">
+                    <span [class]="(material.stock_actual ?? 0) > 0 ? 'text-success-600' : 'text-error-600'">
+                      {{ material.stock_actual ?? 0 }}
+                    </span>
+                  </td>
+                  <td app-table-cell class="text-right">
+                    <button
+                      app-button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      [disabled]="(material.stock_actual ?? 0) <= 0"
+                      (click)="agregarMaterial(material)"
+                    >
+                      Agregar
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      @if (itemsVenta().length > 0) {
+        <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table app-table class="min-w-full">
+            <thead app-table-header>
+              <tr app-table-row>
+                <th app-table-cell>Material seleccionado</th>
+                <th app-table-cell>Precio</th>
+                <th app-table-cell>Cantidad</th>
+                <th app-table-cell>Subtotal</th>
+                <th app-table-cell class="text-right">Quitar</th>
+              </tr>
+            </thead>
+            <tbody app-table-body>
+              @for (item of itemsVenta(); track item.material_id; let i = $index) {
+                <tr app-table-row>
+                  <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">
+                    {{ item.nombre }}
+                    <p class="text-xs text-gray-500">Stock disponible: {{ item.stock }}</p>
+                  </td>
+                  <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">{{ formatBs(item.precio) }}</td>
+                  <td app-table-cell>
+                    <input
+                      app-input
+                      type="number"
+                      min="1"
+                      [max]="item.stock"
+                      class="w-24"
+                      [ngModel]="item.cantidad"
+                      (ngModelChange)="cambiarCantidad(i, $event)"
+                    />
+                  </td>
+                  <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">
+                    {{ formatBs(subtotalItem(item)) }}
+                  </td>
+                  <td app-table-cell class="text-right">
+                    <button app-button variant="ghost" size="sm" type="button" (click)="quitarItem(i)">Quitar</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex justify-end">
+          <p class="text-base font-semibold text-gray-800 dark:text-white/90">
+            Total: {{ formatBs(totalVenta().toFixed(2)) }}
+          </p>
+        </div>
+      }
+    </section>
+
+    <section class="space-y-4">
+      <h3 class="text-sm font-semibold text-gray-800 dark:text-white/90">3. Pago</h3>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Medio de pago</label>
+          <app-select-field
+            [options]="medioOptions()"
+            [value]="sale().medio_pago"
+            ariaLabel="Medio de pago"
+            (valueChange)="actualizarMedio($event)"
+          />
+        </div>
+        @if (sale().medio_pago === 'qr') {
+          <div>
+            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Referencia QR</label>
+            <input
+              app-input
+              type="text"
+              placeholder="Comprobante bancario"
+              [ngModel]="sale().referencia_pago"
+              (ngModelChange)="actualizarSale('referencia_pago', $event)"
+            />
+          </div>
+        }
+      </div>
+    </section>
+  </div>
+
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarRegistro()">Cancelar</button>
+    <button app-button type="button" [disabled]="saving()" (click)="confirmarVenta()">
+      {{ saving() ? 'Registrando…' : 'Confirmar venta' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-modal [open]="detalleOpen()" title="Detalle de la venta" size="lg" [showFooter]="true" (closed)="cerrarDetalle()">
+  <div modal-body class="space-y-5">
+    @if (detalleLoading()) {
+      <p class="text-sm text-gray-500">Cargando detalle…</p>
+    } @else if (selected(); as venta) {
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-xs text-gray-500">Venta</p>
+          <p class="text-sm font-semibold text-gray-800 dark:text-white/90">#{{ venta.id }} · {{ formatFecha(venta.fecha_venta) }}</p>
+          <app-badge [color]="ventaEstadoColor(venta.estado)" variant="light" size="sm" className="mt-1">
+            {{ venta.estado_label }}
+          </app-badge>
+        </div>
+        <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-xs text-gray-500">Total</p>
+          <p class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ formatBs(venta.total) }}</p>
+          <p class="text-xs text-gray-500">{{ venta.sucursal?.nombre ?? '—' }}</p>
+        </div>
+        <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-xs text-gray-500">Paciente</p>
+          <p class="text-sm text-gray-800 dark:text-white/90">{{ venta.paciente?.nombre ?? '—' }}</p>
+          <p class="text-xs text-gray-500">{{ venta.paciente?.codigo ?? '' }}</p>
+        </div>
+        <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-xs text-gray-500">Tutor / comprador</p>
+          <p class="text-sm text-gray-800 dark:text-white/90">{{ venta.tutor?.nombre ?? '—' }}</p>
+          @if (venta.comprador_nombre) {
+            <p class="text-xs text-gray-500">Comprador: {{ venta.comprador_nombre }}</p>
+          }
+        </div>
+      </div>
+
+      <div class="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+        <table app-table class="min-w-full">
+          <thead app-table-header>
+            <tr app-table-row>
+              <th app-table-cell>Material</th>
+              <th app-table-cell>Cantidad</th>
+              <th app-table-cell>Precio unitario</th>
+              <th app-table-cell>Subtotal</th>
+            </tr>
+          </thead>
+          <tbody app-table-body>
+            @for (detalle of venta.detalles; track detalle.id) {
+              <tr app-table-row>
+                <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">{{ detalle.nombre }}</td>
+                <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">{{ detalle.cantidad }}</td>
+                <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">{{ formatBs(detalle.precio_unitario) }}</td>
+                <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">{{ formatBs(detalle.subtotal) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (venta.pago; as pago) {
+        <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-xs text-gray-500">Pago</p>
+          <p class="text-sm text-gray-800 dark:text-white/90">
+            {{ medioPagoLabel(pago.medio_pago) }} · {{ formatBs(pago.monto) }} · {{ pago.estado_label }}
+          </p>
+          <p class="text-xs text-gray-500">Comprobante {{ pago.numero_comprobante }} · {{ formatFecha(pago.fecha_pago) }}</p>
+          @if (pago.referencia_pago) {
+            <p class="text-xs text-gray-500">Referencia: {{ pago.referencia_pago }}</p>
+          }
+        </div>
+      }
+
+      @if (venta.anulacion; as anulacion) {
+        <app-alert
+          variant="warning"
+          title="Venta anulada"
+          [message]="'Anulada el ' + formatFechaHora(anulacion.anulada_en) + (anulacion.motivo ? ' · ' + anulacion.motivo : '') + (anulacion.observaciones ? ' · ' + anulacion.observaciones : '')"
+        />
+      }
+    }
+  </div>
+
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" (click)="cerrarDetalle()">Cerrar</button>
+    @if (selected()?.pago) {
+      <button app-button variant="outline" type="button" (click)="verComprobante()">Ver comprobante</button>
+    }
+    @if (selected()?.can?.annul) {
+      <button app-button type="button" (click)="abrirAnulacion()">Anular venta</button>
+    }
+  </div>
+</app-modal>
+
+<app-modal [open]="anulacionOpen()" title="Anular venta" size="md" [showFooter]="true" (closed)="cerrarAnulacion()">
+  <div modal-body class="space-y-4">
+    @if (anulacionLoading()) {
+      <p class="text-sm text-gray-500">Calculando el efecto de la anulación…</p>
+    } @else {
+      @if (anulacionPreview()?.venta; as venta) {
+        <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+          <p class="text-sm font-medium text-gray-800 dark:text-white/90">Venta #{{ venta.id }} · {{ formatBs(venta.total) }}</p>
+          <p class="text-xs text-gray-500">Se repondrá el stock de todos los materiales vendidos.</p>
+        </div>
+      }
+
+      @if (anulacionPreview()?.efecto; as efecto) {
+        <div class="grid gap-2 sm:grid-cols-2">
+          <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+            <p class="text-xs text-gray-500">Saldo antes</p>
+            <p class="text-sm font-medium">{{ formatBs(efecto.saldo_antes) }}</p>
+          </div>
+          <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+            <p class="text-xs text-gray-500">Saldo después</p>
+            <p class="text-sm font-medium">{{ formatBs(efecto.saldo_despues) }}</p>
+          </div>
+          <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+            <p class="text-xs text-gray-500">Caja</p>
+            <p class="text-sm font-medium">{{ efecto.caja_estado_label }}</p>
+          </div>
+          <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+            <p class="text-xs text-gray-500">Imputación</p>
+            <p class="text-sm font-medium">{{ formatFecha(efecto.fecha_imputacion) }}</p>
+          </div>
+        </div>
+      }
+
+      @if (anulacionPreview()?.efecto?.bloqueo; as bloqueo) {
+        <app-alert variant="warning" title="La anulación tiene un bloqueo" [message]="bloqueo.mensaje" />
+      }
+
+      @if (anulacionError(); as message) {
+        <app-alert variant="error" title="No se puede anular" [message]="message" />
+      }
+
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo</label>
+        <app-select-field
+          [options]="motivoOptions()"
+          [value]="anulacionMotivoId()"
+          ariaLabel="Motivo de anulación"
+          (valueChange)="anulacionMotivoId.set($event)"
+        />
+      </div>
+
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Observaciones</label>
+        <textarea
+          app-textarea
+          rows="3"
+          [placeholder]="motivoSeleccionado()?.requiere_observacion ? 'Explicá el motivo (obligatorio)' : 'Observaciones opcionales'"
+          [ngModel]="anulacionObservaciones()"
+          (ngModelChange)="anulacionObservaciones.set($event)"
+        ></textarea>
+      </div>
+    }
+  </div>
+
+  <div modal-footer class="flex justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="anulacionSaving()" (click)="cerrarAnulacion()">Cancelar</button>
+    <button
+      app-button
+      type="button"
+      [disabled]="anulacionSaving() || anulacionLoading() || !anulacionPreview()?.puede_anular"
+      (click)="confirmarAnulacion()"
+    >
+      {{ anulacionSaving() ? 'Anulando…' : 'Confirmar anulación' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-comprobante-viewer
+  [open]="viewerOpen()"
+  [pagoIds]="viewerPagoIds()"
+  (closed)="viewerOpen.set(false)"
+/>

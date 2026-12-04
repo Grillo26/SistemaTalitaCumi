@@ -250,8 +250,25 @@ export class AppSidebarComponent {
     },
     {
       name: 'Inventario',
-      path: '/inventario',
+      path: '',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2.75 8.25 4.5v9.5L12 21.25l-8.25-4.5v-9.5L12 2.75Z"/><path d="m3.75 7.25 8.25 4.5 8.25-4.5M12 11.75v9.5M7.5 4.75l8.25 4.5"/></svg>',
+      children: [
+        {
+          name: 'Inventario general',
+          path: '/inventario',
+          permission: 'inventario.ver',
+        },
+        {
+          name: 'Materiales didácticos',
+          path: '/inventario/materiales',
+          permission: 'material.ver',
+        },
+        {
+          name: 'Ventas de materiales',
+          path: '/inventario/ventas',
+          permission: 'venta.ver',
+        },
+      ],
     },
   ];
 

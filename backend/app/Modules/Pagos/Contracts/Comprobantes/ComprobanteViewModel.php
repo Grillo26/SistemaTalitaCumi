@@ -23,9 +23,11 @@ final readonly class ComprobanteViewModel
 
     public function titulo(): string
     {
-        return $this->tipo === TipoComprobante::ANULACION
-            ? 'COMPROBANTE DE ANULACIÓN'
-            : 'COMPROBANTE DE PAGO';
+        return match ($this->tipo) {
+            TipoComprobante::ANULACION => 'COMPROBANTE DE ANULACIÓN',
+            TipoComprobante::VENTA => 'COMPROBANTE DE VENTA',
+            default => 'COMPROBANTE DE PAGO',
+        };
     }
 
     public function esReimpresion(): bool

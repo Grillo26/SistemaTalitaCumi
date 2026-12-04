@@ -27,8 +27,12 @@ final class EmitirComprobantePagoAction
 
     public function __invoke(Pago $pago, ?int $actorId = null, ?string $ip = null): Comprobante
     {
+        $tipo = $pago->venta_material_id !== null
+            ? TipoComprobante::VENTA
+            : TipoComprobante::PAGO;
+
         $existente = Comprobante::query()
-            ->where('tipo', TipoComprobante::PAGO->value)
+            ->where('tipo', $tipo->value)
             ->where('pago_id', $pago->id)
             ->first();
 
@@ -50,9 +54,9 @@ final class EmitirComprobantePagoAction
         $contenido = $this->snapshot->build($pago, $entidad);
         $actorId ??= (int) $pago->usuario_registro_id;
 
-        return DB::transaction(function () use ($pago, $contenido, $actorId, $ip): Comprobante {
+        return DB::transaction(function () use ($pago, $contenido, $actorId, $ip, $tipo): Comprobante {
             $comprobante = Comprobante::query()->create([
-                'tipo' => TipoComprobante::PAGO->value,
+                'tipo' => $tipo->value,
                 'pago_id' => $pago->id,
                 'sucursal_id' => $pago->sucursal_id,
                 'paciente_id' => $pago->paciente_id,
@@ -68,7 +72,7 @@ final class EmitirComprobantePagoAction
                 pagoId: (int) $pago->id,
                 sucursalId: (int) $pago->sucursal_id,
                 numeroVisible: (string) $comprobante->numero_visible,
-                tipo: TipoComprobante::PAGO->value,
+                tipo: $tipo->value,
                 actorId: $actorId,
                 ip: $ip,
             ));

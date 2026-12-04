@@ -319,7 +319,7 @@ final class PagoRegistroTest extends PagosTestCase
         $this->assertSame(0, Pago::query()->count());
     }
 
-    public function test_without_a_connected_payable_module_the_api_returns_503_and_creates_nothing(): void
+    public function test_only_sales_are_connected_while_other_payable_entities_remain_unavailable(): void
     {
         $escenario = $this->escenarioPaquete('recepcion');
         $paquete = $this->paqueteFila($escenario);
@@ -330,7 +330,7 @@ final class PagoRegistroTest extends PagosTestCase
 
         $this->postJson('/api/pagos', $this->payloadPago($paquete, [$this->efectivo('100')], [
             'tipo_entidad' => 'venta_material',
-        ]))->assertStatus(503)->assertJsonPath('code', 'MODULO_NO_DISPONIBLE');
+        ]))->assertStatus(404)->assertJsonPath('code', 'ENTIDAD_NOT_FOUND');
 
         $this->assertSame(0, Pago::query()->count());
     }

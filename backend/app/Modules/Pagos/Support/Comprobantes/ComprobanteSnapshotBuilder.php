@@ -69,6 +69,8 @@ final class ComprobanteSnapshotBuilder
             moneda: ['codigo' => $config['moneda'], 'simbolo' => $config['moneda_simbolo']],
             logo: $logo,
             referenciaPago: $pago->referencia_pago,
+            items: $entidad->items,
+            comprador: $entidad->comprador,
         );
     }
 }

@@ -1,0 +1,877 @@
+<div class="space-y-5 sm:space-y-6">
+  <app-page-breadcrumb pageTitle="Inventario general" />
+
+  <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">Inventario general</h1>
+      <p class="mt-1 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
+        Artículos de uso interno por sucursal. Se gestionan solo por conteo: no hay
+        movimientos de entrada/salida ni valoración económica.
+      </p>
+    </div>
+    @if (abilities().create || abilities().export) {
+      <div class="flex flex-wrap gap-2">
+        @if (abilities().create) {
+          <button
+            app-button
+            type="button"
+            [disabled]="!puedeCrearArticulo()"
+            (click)="abrirCrearArticulo()"
+          >
+            Nuevo artículo
+          </button>
+        }
+        @if (abilities().export) {
+          @if (abilities().pdf) {
+            <button
+              app-button
+              variant="outline"
+              type="button"
+              [disabled]="exporting() !== null"
+              (click)="exportar('pdf')"
+            >
+              {{ exporting() === 'pdf' ? 'Generando PDF…' : 'Exportar PDF' }}
+            </button>
+          }
+          <button
+            app-button
+            variant="outline"
+            type="button"
+            [disabled]="exporting() !== null"
+            (click)="exportar('excel')"
+          >
+            {{ exporting() === 'excel' ? 'Generando Excel…' : 'Exportar Excel (CSV)' }}
+          </button>
+        }
+      </div>
+    }
+  </div>
+
+  @if (abilities().manage_categories) {
+    <div class="flex flex-wrap gap-2 border-b border-gray-200 pb-1 dark:border-gray-800">
+      <button
+        type="button"
+        [class]="'rounded-lg px-4 py-2 text-sm font-medium transition ' + (activeTab() === 'inventario'
+          ? 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+          : 'text-gray-500 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800')"
+        (click)="setTab('inventario')"
+      >
+        Inventario
+      </button>
+      <button
+        type="button"
+        [class]="'rounded-lg px-4 py-2 text-sm font-medium transition ' + (activeTab() === 'categorias'
+          ? 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400'
+          : 'text-gray-500 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800')"
+        (click)="setTab('categorias')"
+      >
+        Categorías
+      </button>
+    </div>
+  }
+
+  @if (activeTab() === 'inventario') {
+    @if (error(); as message) {
+      <app-alert variant="error" title="No se pudo cargar el inventario" [message]="message" />
+    }
+
+    @if (!haySucursales()) {
+      <app-alert
+        variant="warning"
+        title="Sin sucursales asignadas"
+        message="No tenés sucursales activas asignadas. Contactá a Administración para consultar o registrar inventario."
+      />
+    }
+
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Artículos</p>
+        <p class="mt-1 text-2xl font-semibold text-gray-800 dark:text-white/90">{{ resumen().total }}</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Faltantes</p>
+        <p class="mt-1 text-2xl font-semibold text-warning-600">{{ resumen().faltantes }}</p>
+        <p class="mt-1 text-xs text-gray-400">Sin stock o dañados</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Sin stock</p>
+        <p class="mt-1 text-2xl font-semibold text-warning-600">{{ resumen().sin_stock }}</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">Dañados</p>
+        <p class="mt-1 text-2xl font-semibold text-error-600">{{ resumen().danados }}</p>
+      </div>
+      <div class="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
+        <p class="text-sm text-gray-500 dark:text-gray-400">De baja</p>
+        <p class="mt-1 text-2xl font-semibold text-gray-500">{{ resumen().de_baja }}</p>
+      </div>
+    </div>
+
+    <app-component-card title="Filtros">
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Buscar</label>
+          <input
+            app-input
+            type="search"
+            placeholder="Nombre o descripción"
+            [formControl]="searchControl"
+            (keyup.enter)="aplicarFiltros()"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal</label>
+          <app-select-field
+            [options]="branchOptions()"
+            [value]="filters.sucursal_id"
+            ariaLabel="Filtrar por sucursal"
+            (valueChange)="cambiarSucursal($event)"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Categoría</label>
+          <app-select-field
+            [options]="categoriaFilterOptions()"
+            [value]="filters.categoria_id"
+            ariaLabel="Filtrar por categoría"
+            (valueChange)="cambiarCategoria($event)"
+          />
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado</label>
+          <app-select-field
+            [options]="estadoOptions"
+            [value]="filters.estado"
+            ariaLabel="Filtrar por estado"
+            (valueChange)="cambiarEstado($event)"
+          />
+        </div>
+        <div class="flex flex-col justify-end gap-3">
+          <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <input
+              type="checkbox"
+              class="size-4 rounded border-gray-300 text-brand-500 focus:ring-brand-500"
+              [checked]="filters.faltantes"
+              (change)="cambiarFaltantes($event)"
+            />
+            Solo faltantes
+          </label>
+          <button app-button variant="outline" size="sm" type="button" (click)="limpiarFiltros()">
+            Limpiar filtros
+          </button>
+        </div>
+      </div>
+    </app-component-card>
+
+    <app-component-card title="Listado de inventario">
+      <div class="overflow-x-auto">
+        <table app-table class="min-w-full">
+          <thead app-table-header>
+            <tr app-table-row>
+              <th app-table-cell>
+                <button type="button" class="font-semibold" (click)="ordenarPor('nombre')">Artículo</button>
+              </th>
+              <th app-table-cell>Sucursal</th>
+              <th app-table-cell>Categoría</th>
+              <th app-table-cell>
+                <button type="button" class="font-semibold" (click)="ordenarPor('cantidad')">Cantidad</button>
+              </th>
+              <th app-table-cell>
+                <button type="button" class="font-semibold" (click)="ordenarPor('estado')">Estado</button>
+              </th>
+              <th app-table-cell>
+                <button type="button" class="font-semibold" (click)="ordenarPor('ultimo_conteo')">Último conteo</button>
+              </th>
+              <th app-table-cell class="text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody app-table-body>
+            @if (loading()) {
+              <tr app-table-row>
+                <td app-table-cell colspan="7" class="py-8 text-center text-sm text-gray-500">
+                  Cargando inventario…
+                </td>
+              </tr>
+            } @else if (articulos().length === 0) {
+              <tr app-table-row>
+                <td app-table-cell colspan="7" class="py-8 text-center text-sm text-gray-500">
+                  No hay artículos para los filtros seleccionados.
+                </td>
+              </tr>
+            } @else {
+              @for (row of articulos(); track row.id) {
+                <tr app-table-row>
+                  <td app-table-cell>
+                    <button type="button" class="text-left font-medium text-gray-800 hover:text-brand-600 dark:text-white/90 dark:hover:text-brand-400" (click)="abrirDetalle(row)">
+                      {{ row.nombre }}
+                    </button>
+                    @if (row.descripcion) {
+                      <p class="mt-0.5 max-w-xs truncate text-xs text-gray-500 dark:text-gray-400">{{ row.descripcion }}</p>
+                    }
+                  </td>
+                  <td app-table-cell>
+                    <span class="text-sm text-gray-700 dark:text-gray-300">{{ row.sucursal?.nombre ?? '—' }}</span>
+                    @if (row.sucursal) {
+                      <p class="text-xs text-gray-400">{{ row.sucursal.codigo }}</p>
+                    }
+                  </td>
+                  <td app-table-cell>
+                    <span class="text-sm text-gray-700 dark:text-gray-300">{{ row.categoria?.nombre ?? '—' }}</span>
+                    @if (row.categoria && !row.categoria.activo) {
+                      <p class="text-xs text-warning-600">Categoría inactiva</p>
+                    }
+                  </td>
+                  <td app-table-cell class="whitespace-nowrap text-sm text-gray-700 dark:text-gray-300">
+                    {{ cantidadTexto(row) }}
+                  </td>
+                  <td app-table-cell>
+                    <app-badge [color]="estadoColor(row.estado)" size="sm" variant="light">
+                      {{ row.estado_label }}
+                    </app-badge>
+                  </td>
+                  <td app-table-cell class="whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
+                    {{ formatFecha(row.ultimo_conteo) }}
+                  </td>
+                  <td app-table-cell>
+                    <div class="flex flex-wrap justify-end gap-1">
+                      <button app-button variant="ghost" size="sm" type="button" (click)="abrirDetalle(row)">
+                        Ver
+                      </button>
+                      @if (row.can.register_count) {
+                        <button app-button variant="ghost" size="sm" type="button" (click)="abrirConteo(row)">
+                          Conteo
+                        </button>
+                      }
+                      @if (row.can.update) {
+                        <button app-button variant="ghost" size="sm" type="button" (click)="abrirEditarArticulo(row)">
+                          Editar
+                        </button>
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (lastPage() > 1) {
+        <div class="mt-4 flex flex-col items-center justify-between gap-3 sm:flex-row">
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            Mostrando {{ from() ?? 0 }}–{{ to() ?? 0 }} de {{ total() }}
+          </p>
+          <app-pagination
+            [currentPage]="page()"
+            [totalPages]="lastPage()"
+            variant="text-icon"
+            (pageChange)="cambiarPagina($event)"
+          />
+        </div>
+      } @else if (total() > 0) {
+        <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">{{ total() }} artículos</p>
+      }
+    </app-component-card>
+  } @else {
+    @if (categoriasError(); as message) {
+      <app-alert variant="error" title="No se pudieron cargar las categorías" [message]="message" />
+    }
+
+    <app-component-card title="Categorías de inventario">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div class="grid flex-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Buscar</label>
+            <input
+              app-input
+              type="search"
+              placeholder="Nombre o descripción"
+              [formControl]="categoriaSearchControl"
+              (keyup.enter)="aplicarFiltrosCategorias()"
+            />
+          </div>
+          <div>
+            <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado</label>
+            <app-select-field
+              [options]="categoriaEstadoOptions"
+              [value]="categoriaFilters.estado"
+              ariaLabel="Filtrar categorías por estado"
+              (valueChange)="cambiarEstadoCategoriaFilter($event)"
+            />
+          </div>
+          <div class="flex items-end">
+            <button app-button variant="outline" type="button" (click)="limpiarFiltrosCategorias()">
+              Limpiar filtros
+            </button>
+          </div>
+        </div>
+        <button app-button type="button" (click)="abrirCrearCategoria()">Nueva categoría</button>
+      </div>
+
+      <div class="mt-5 overflow-x-auto">
+        <table app-table class="min-w-full">
+          <thead app-table-header>
+            <tr app-table-row>
+              <th app-table-cell>Nombre</th>
+              <th app-table-cell>Descripción</th>
+              <th app-table-cell>Artículos</th>
+              <th app-table-cell>Estado</th>
+              <th app-table-cell class="text-right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody app-table-body>
+            @if (categoriasLoading()) {
+              <tr app-table-row>
+                <td app-table-cell colspan="5" class="py-8 text-center text-sm text-gray-500">
+                  Cargando categorías…
+                </td>
+              </tr>
+            } @else if (categorias().length === 0) {
+              <tr app-table-row>
+                <td app-table-cell colspan="5" class="py-8 text-center text-sm text-gray-500">
+                  No hay categorías registradas.
+                </td>
+              </tr>
+            } @else {
+              @for (categoria of categorias(); track categoria.id) {
+                <tr app-table-row>
+                  <td app-table-cell class="font-medium text-gray-800 dark:text-white/90">{{ categoria.nombre }}</td>
+                  <td app-table-cell class="max-w-md text-sm text-gray-500 dark:text-gray-400">
+                    {{ categoria.descripcion || '—' }}
+                  </td>
+                  <td app-table-cell class="text-sm text-gray-700 dark:text-gray-300">
+                    {{ categoria.articulos_total_count ?? 0 }}
+                    <span class="text-xs text-gray-400">({{ categoria.articulos_activos_count ?? 0 }} activos)</span>
+                  </td>
+                  <td app-table-cell>
+                    <app-badge [color]="categoriaEstadoColor(categoria.estado)" size="sm" variant="light">
+                      {{ categoria.estado === 'activo' ? 'Activa' : 'Inactiva' }}
+                    </app-badge>
+                  </td>
+                  <td app-table-cell>
+                    <div class="flex flex-wrap justify-end gap-1">
+                      @if (categoria.can.update) {
+                        <button app-button variant="ghost" size="sm" type="button" (click)="abrirEditarCategoria(categoria)">
+                          Editar
+                        </button>
+                      }
+                      @if (categoria.can.change_status) {
+                        @if (categoria.activo) {
+                          <button app-button variant="ghost" size="sm" type="button" (click)="abrirEstadoCategoria(categoria, 'deactivate')">
+                            Desactivar
+                          </button>
+                        } @else {
+                          <button app-button variant="ghost" size="sm" type="button" (click)="abrirEstadoCategoria(categoria, 'activate')">
+                            Activar
+                          </button>
+                        }
+                      }
+                    </div>
+                  </td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </app-component-card>
+  }
+</div>
+
+<!-- Alta / edición de artículo -->
+<app-modal
+  [open]="articuloModalOpen()"
+  [title]="isEditArticulo() ? 'Editar artículo' : 'Nuevo artículo'"
+  subtitle="Los campos marcados con * son obligatorios."
+  size="lg"
+  [showFooter]="true"
+  (closed)="cerrarArticuloModal()"
+>
+  <form [formGroup]="articuloForm" class="space-y-5" (ngSubmit)="guardarArticulo()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo guardar" [message]="apiError.message" />
+    }
+
+    @if (!isEditArticulo() && !haySucursales()) {
+      <app-alert
+        variant="warning"
+        title="Sin sucursales asignadas"
+        message="No tenés sucursales activas para registrar artículos."
+      />
+    }
+
+    @if (!isEditArticulo() && activeCategorias().length === 0) {
+      <app-alert
+        variant="warning"
+        title="Sin categorías activas"
+        message="Primero creá o activá una categoría de inventario."
+      />
+    }
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Sucursal *</label>
+        @if (isEditArticulo()) {
+          <p class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+            {{ editingArticulo()?.sucursal?.nombre ?? '—' }}
+          </p>
+        } @else {
+          <app-select-field
+            [options]="sucursalFormOptions()"
+            [value]="articuloForm.controls.sucursal_id.value"
+            placeholder="Seleccioná una sucursal"
+            ariaLabel="Sucursal del artículo"
+            (valueChange)="articuloForm.controls.sucursal_id.setValue($event)"
+          />
+          @if (fieldError('sucursal_id'); as message) {
+            <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+          } @else if (articuloForm.controls.sucursal_id.touched && articuloForm.controls.sucursal_id.invalid) {
+            <p class="mt-1 text-sm text-error-500">La sucursal es obligatoria.</p>
+          }
+        }
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Categoría *</label>
+        <app-select-field
+          [options]="categoriaFormOptions()"
+          [value]="articuloForm.controls.categoria_id.value"
+          placeholder="Seleccioná una categoría"
+          ariaLabel="Categoría del artículo"
+          (valueChange)="articuloForm.controls.categoria_id.setValue($event)"
+        />
+        @if (fieldError('categoria_id'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        } @else if (articuloForm.controls.categoria_id.touched && articuloForm.controls.categoria_id.invalid) {
+          <p class="mt-1 text-sm text-error-500">La categoría es obligatoria.</p>
+        }
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Nombre *</label>
+        <input
+          app-input
+          type="text"
+          formControlName="nombre"
+          placeholder="Ej. Escoba de cerdas suaves"
+          [error]="fieldError('nombre') !== null || (articuloForm.controls.nombre.touched && articuloForm.controls.nombre.invalid)"
+        />
+        @if (fieldError('nombre'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        } @else if (articuloForm.controls.nombre.touched && articuloForm.controls.nombre.invalid) {
+          <p class="mt-1 text-sm text-error-500">El nombre es obligatorio y no puede superar los 200 caracteres.</p>
+        }
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Descripción</label>
+        <textarea
+          app-textarea
+          rows="3"
+          formControlName="descripcion"
+          placeholder="Detalle opcional del artículo"
+        ></textarea>
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Unidad</label>
+        <input app-input type="text" formControlName="unidad" placeholder="unidad" />
+        @if (fieldError('unidad'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+
+      @if (!isEditArticulo()) {
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Cantidad inicial *</label>
+          <input app-input type="number" min="0" formControlName="cantidad_inicial" />
+          @if (fieldError('cantidad_inicial'); as message) {
+            <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+          } @else if (articuloForm.controls.cantidad_inicial.touched && articuloForm.controls.cantidad_inicial.invalid) {
+            <p class="mt-1 text-sm text-error-500">La cantidad inicial debe ser un entero mayor o igual a cero.</p>
+          }
+        </div>
+        <div>
+          <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado inicial *</label>
+          <app-select-field
+            [options]="estadoConteoOptions"
+            [value]="articuloForm.controls.estado_inicial.value"
+            ariaLabel="Estado inicial del artículo"
+            (valueChange)="setEstadoInicial($event)"
+          />
+          @if (fieldError('estado_inicial'); as message) {
+            <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+          }
+        </div>
+        <div class="sm:col-span-2">
+          <app-alert
+            variant="info"
+            title="Conteo inicial"
+            message="El alta registra automáticamente el primer conteo en el historial."
+          />
+        </div>
+      }
+    </div>
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarArticuloModal()">
+      Cancelar
+    </button>
+    <button
+      app-button
+      type="button"
+      [disabled]="saving() || (!isEditArticulo() && (!haySucursales() || activeCategorias().length === 0))"
+      (click)="guardarArticulo()"
+    >
+      {{ saving() ? 'Guardando…' : 'Guardar' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Ficha y historial -->
+<app-modal
+  [open]="detailOpen()"
+  title="Ficha del artículo"
+  size="xl"
+  [showFooter]="true"
+  (closed)="cerrarDetalle()"
+>
+  @if (selectedArticulo(); as sel) {
+    <div class="space-y-5">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h3 class="text-lg font-semibold text-gray-800 dark:text-white/90">{{ sel.nombre }}</h3>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ sel.descripcion || 'Sin descripción' }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <app-badge [color]="estadoColor(sel.estado)" variant="light">{{ sel.estado_label }}</app-badge>
+          <app-badge color="gray" variant="light">{{ sel.categoria?.nombre ?? 'Sin categoría' }}</app-badge>
+        </div>
+      </div>
+
+      @if (sel.estado === 'de_baja') {
+        <app-alert
+          variant="warning"
+          title="Artículo dado de baja"
+          [message]="'El artículo no admite nuevos conteos ni ediciones. Motivo: ' + bajaMotivo()"
+        />
+      }
+
+      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Sucursal</p>
+          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">{{ sel.sucursal?.nombre ?? '—' }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Cantidad vigente</p>
+          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">{{ cantidadTexto(sel) }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Último conteo</p>
+          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">{{ formatFecha(sel.ultimo_conteo) }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+          <p class="text-xs text-gray-500 dark:text-gray-400">Versión</p>
+          <p class="mt-1 text-sm font-medium text-gray-800 dark:text-white/90">{{ sel.version }}</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        @if (sel.can.register_count) {
+          <button app-button type="button" (click)="abrirConteo(sel)">Registrar conteo</button>
+        }
+        @if (sel.can.update) {
+          <button app-button variant="outline" type="button" (click)="abrirEditarArticulo(sel)">Editar</button>
+        }
+        @if (sel.can.deactivate) {
+          <button app-button variant="destructive" type="button" (click)="abrirBaja(sel)">Dar de baja</button>
+        }
+        @if (abilities().export) {
+          @if (abilities().pdf) {
+            <button app-button variant="outline" type="button" [disabled]="exporting() !== null" (click)="exportarHistorial('pdf')">
+              {{ exporting() === 'pdf' ? 'Generando PDF…' : 'Historial PDF' }}
+            </button>
+          }
+          <button app-button variant="outline" type="button" [disabled]="exporting() !== null" (click)="exportarHistorial('excel')">
+            {{ exporting() === 'excel' ? 'Generando Excel…' : 'Historial Excel (CSV)' }}
+          </button>
+        }
+      </div>
+
+      <div>
+        <h4 class="mb-3 text-sm font-semibold text-gray-800 dark:text-white/90">Historial de conteos</h4>
+
+        @if (historialError(); as message) {
+          <app-alert variant="error" title="No se pudo cargar el historial" [message]="message" />
+        }
+
+        <div class="overflow-x-auto">
+          <table app-table class="min-w-full">
+            <thead app-table-header>
+              <tr app-table-row>
+                <th app-table-cell>Fecha</th>
+                <th app-table-cell>Tipo</th>
+                <th app-table-cell>Cantidad</th>
+                <th app-table-cell>Estado</th>
+                <th app-table-cell>Observaciones / motivo</th>
+                <th app-table-cell>Usuario</th>
+                <th app-table-cell>Registrado</th>
+              </tr>
+            </thead>
+            <tbody app-table-body>
+              @if (historialLoading()) {
+                <tr app-table-row>
+                  <td app-table-cell colspan="7" class="py-6 text-center text-sm text-gray-500">Cargando historial…</td>
+                </tr>
+              } @else if (historial().length === 0) {
+                <tr app-table-row>
+                  <td app-table-cell colspan="7" class="py-6 text-center text-sm text-gray-500">El artículo todavía no tiene conteos.</td>
+                </tr>
+              } @else {
+                @for (conteo of historial(); track conteo.id) {
+                  <tr app-table-row>
+                    <td app-table-cell class="whitespace-nowrap text-sm">{{ formatFecha(conteo.fecha) }}</td>
+                    <td app-table-cell>
+                      <app-badge [color]="conteo.es_baja ? 'gray' : 'info'" size="sm" variant="light">{{ conteo.tipo_label }}</app-badge>
+                    </td>
+                    <td app-table-cell class="text-sm">{{ conteo.cantidad }}</td>
+                    <td app-table-cell>
+                      <app-badge [color]="estadoColor(conteo.estado)" size="sm" variant="light">{{ conteo.estado_label }}</app-badge>
+                    </td>
+                    <td app-table-cell class="max-w-xs text-sm text-gray-600 dark:text-gray-400">
+                      {{ conteo.observaciones || conteo.motivo || '—' }}
+                    </td>
+                    <td app-table-cell class="text-sm text-gray-600 dark:text-gray-400">{{ conteo.usuario?.nombre ?? '—' }}</td>
+                    <td app-table-cell class="whitespace-nowrap text-xs text-gray-500">{{ formatFechaHora(conteo.created_at) }}</td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+
+        @if (historialLastPage() > 1) {
+          <div class="mt-3 flex justify-end">
+            <app-pagination
+              [currentPage]="historialPage()"
+              [totalPages]="historialLastPage()"
+              variant="text"
+              (pageChange)="cambiarPaginaHistorial($event)"
+            />
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  <div modal-footer class="flex justify-end">
+    <button app-button variant="outline" type="button" (click)="cerrarDetalle()">Cerrar</button>
+  </div>
+</app-modal>
+
+<!-- Registrar conteo -->
+<app-modal
+  [open]="conteoModalOpen()"
+  title="Registrar conteo"
+  [subtitle]="selectedArticulo()?.nombre ?? ''"
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarConteoModal()"
+>
+  <form [formGroup]="conteoForm" class="space-y-5" (ngSubmit)="guardarConteo()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo registrar el conteo" [message]="apiError.message" />
+    }
+
+    <app-alert
+      variant="info"
+      title="Conteo inmutable"
+      message="Los conteos no se editan. Si te equivocaste, registrá un nuevo conteo con el valor correcto."
+    />
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Fecha *</label>
+        <app-inventario-date-input
+          formControlName="fecha"
+          [minDate]="selectedArticulo()?.ultimo_conteo ?? ''"
+          ariaLabel="Fecha del conteo"
+        />
+        @if (fieldError('fecha'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        } @else if (conteoForm.controls.fecha.touched && conteoForm.controls.fecha.invalid) {
+          <p class="mt-1 text-sm text-error-500">La fecha del conteo es obligatoria.</p>
+        }
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Cantidad *</label>
+        <input app-input type="number" min="0" formControlName="cantidad" />
+        @if (fieldError('cantidad'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        } @else if (conteoForm.controls.cantidad.touched && conteoForm.controls.cantidad.invalid) {
+          <p class="mt-1 text-sm text-error-500">La cantidad debe ser un entero mayor o igual a cero.</p>
+        }
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Estado *</label>
+        <app-select-field
+          [options]="estadoConteoOptions"
+          [value]="conteoForm.controls.estado.value"
+          ariaLabel="Estado del artículo"
+          (valueChange)="setEstadoConteo($event)"
+        />
+        @if (fieldError('estado'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Observaciones</label>
+        <textarea app-textarea rows="3" formControlName="observaciones" placeholder="Detalle del conteo"></textarea>
+        @if (fieldError('observaciones'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+    </div>
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarConteoModal()">Cancelar</button>
+    <button app-button type="button" [disabled]="saving()" (click)="guardarConteo()">
+      {{ saving() ? 'Guardando…' : 'Registrar conteo' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Dar de baja -->
+<app-modal
+  [open]="bajaModalOpen()"
+  title="Dar de baja el artículo"
+  [subtitle]="selectedArticulo()?.nombre ?? ''"
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarBajaModal()"
+>
+  <form [formGroup]="bajaForm" class="space-y-5" (ngSubmit)="guardarBaja()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo dar de baja" [message]="apiError.message" />
+    }
+
+    <app-alert
+      variant="warning"
+      title="La baja es definitiva"
+      message="El artículo quedará como “De baja”, con cantidad cero. No se elimina del histórico y no admite nuevos conteos."
+    />
+
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo *</label>
+      <textarea app-textarea rows="4" formControlName="motivo" placeholder="Ingresá el motivo de la baja"></textarea>
+      @if (fieldError('motivo'); as message) {
+        <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+      } @else if (bajaForm.controls.motivo.touched && bajaForm.controls.motivo.invalid) {
+        <p class="mt-1 text-sm text-error-500">El motivo es obligatorio y debe tener al menos 3 caracteres.</p>
+      }
+    </div>
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarBajaModal()">Cancelar</button>
+    <button app-button variant="destructive" type="button" [disabled]="saving()" (click)="guardarBaja()">
+      {{ saving() ? 'Procesando…' : 'Confirmar baja' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Categoría: alta / edición -->
+<app-modal
+  [open]="categoriaModalOpen()"
+  [title]="isEditCategoria() ? 'Editar categoría' : 'Nueva categoría'"
+  subtitle="Las categorías agrupan artículos del inventario."
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarCategoriaModal()"
+>
+  <form [formGroup]="categoriaForm" class="space-y-5" (ngSubmit)="guardarCategoria()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo guardar" [message]="apiError.message" />
+    }
+
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Nombre *</label>
+      <input
+        app-input
+        type="text"
+        formControlName="nombre"
+        placeholder="Ej. Limpieza"
+        [error]="fieldError('nombre') !== null || (categoriaForm.controls.nombre.touched && categoriaForm.controls.nombre.invalid)"
+      />
+      @if (fieldError('nombre'); as message) {
+        <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+      } @else if (categoriaForm.controls.nombre.touched && categoriaForm.controls.nombre.invalid) {
+        <p class="mt-1 text-sm text-error-500">El nombre es obligatorio y no puede superar los 100 caracteres.</p>
+      }
+    </div>
+    <div>
+      <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Descripción</label>
+      <textarea app-textarea rows="3" formControlName="descripcion" placeholder="Descripción opcional"></textarea>
+    </div>
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarCategoriaModal()">Cancelar</button>
+    <button app-button type="button" [disabled]="saving()" (click)="guardarCategoria()">
+      {{ saving() ? 'Guardando…' : 'Guardar' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Categoría: activar / desactivar -->
+<app-modal
+  [open]="categoriaStatusOpen()"
+  [title]="categoriaStatusMode() === 'deactivate' ? 'Desactivar categoría' : 'Activar categoría'"
+  [subtitle]="categoriaStatusTarget()?.nombre ?? ''"
+  size="md"
+  [showFooter]="true"
+  (closed)="cerrarCategoriaStatusModal()"
+>
+  <form [formGroup]="categoriaStatusForm" class="space-y-5" (ngSubmit)="guardarEstadoCategoria()">
+    @if (modalError(); as apiError) {
+      <app-alert variant="error" title="No se pudo cambiar el estado" [message]="apiError.message" />
+    }
+
+    @if (categoriaStatusMode() === 'deactivate') {
+      <app-alert
+        variant="warning"
+        title="Requisito de desactivación"
+        message="Solo se puede desactivar una categoría sin artículos activos. Reasigná o dá de baja esos artículos primero."
+      />
+      @if ((categoriaStatusTarget()?.articulos_activos_count ?? 0) > 0) {
+        <p class="text-sm text-warning-700 dark:text-warning-400">
+          Artículos activos en esta categoría: {{ categoriaStatusTarget()?.articulos_activos_count }}
+        </p>
+      }
+      <div>
+        <label class="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">Motivo *</label>
+        <textarea app-textarea rows="3" formControlName="motivo" placeholder="Ingresá el motivo de la desactivación"></textarea>
+        @if (fieldError('motivo'); as message) {
+          <p class="mt-1 text-sm text-error-500">{{ message }}</p>
+        }
+      </div>
+    } @else {
+      <app-alert
+        variant="info"
+        title="Reactivar categoría"
+        message="La categoría volverá a estar disponible para nuevos artículos."
+      />
+    }
+  </form>
+
+  <div modal-footer class="flex flex-wrap justify-end gap-2">
+    <button app-button variant="outline" type="button" [disabled]="saving()" (click)="cerrarCategoriaStatusModal()">Cancelar</button>
+    <button
+      app-button
+      [variant]="categoriaStatusMode() === 'deactivate' ? 'destructive' : 'default'"
+      type="button"
+      [disabled]="saving()"
+      (click)="guardarEstadoCategoria()"
+    >
+      {{ saving() ? 'Procesando…' : (categoriaStatusMode() === 'deactivate' ? 'Desactivar' : 'Activar') }}
+    </button>
+  </div>
+</app-modal>

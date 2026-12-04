@@ -77,7 +77,7 @@ app/Modules/Organizacion/
 └── routes-configuracion.php      Configuración (03)
 ```
 
-Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones`, `AgendaTurnos`, `Pagos` y `Reportes`.
+Módulos actuales: `Organizacion`, `Seguridad`, `Profesionales`, `Pacientes`, `CatalogoServicios`, `InscripcionesAtenciones`, `AgendaTurnos`, `Pagos`, `Reportes` e `Inventario`.
 
 Reglas de dependencia:
 
@@ -3997,7 +3997,7 @@ Cuerpo de registro:
 ### Reglas y decisiones
 
 - **Entidad pagable (RN-007):** un pago pertenece a una sola entidad (CHECK de "exactamente una" en BD). La sucursal, el paciente y el monto esperado vienen del `PayableEntityContract`, nunca del cliente. Entidades retiradas o anuladas → `409 ENTIDAD_NO_PAGABLE`.
-- **Venta de materiales (10.3):** `tipo_entidad=venta_material` responde `503 MODULO_NO_DISPONIBLE`; la columna existe pero está bloqueada por CHECK.
+- **Venta de materiales (10.3):** `tipo_entidad=venta_material` está habilitado; `VentaMaterialPayableEntity` resuelve la venta, valida estado y expone items, comprador y total al comprobante. Los demás tipos siguen pendientes de 06.
 - **Correlativo (RF-002, RN-005, RT-003):** contador `secuencia_pago` por sucursal, `lockForUpdate()` dentro de la misma transacción que inserta. Sin secuencia de PostgreSQL, sin huecos al revertir. Número guardado formateado con `comprobante.prefijo` y `comprobante.formato` (`TC-000001`). La API expone `numero_comprobante = <codigo sucursal>-<numero>` (`CEN-TC-000001`), con lo que el número es único visible entre sucursales sin tocar 01.03. **PROPUESTO - VALIDAR.**
 - **Concurrencia (RF-010):** el bloqueo de la fila contadora serializa los registros de una sucursal; toda entidad pertenece a una sucursal, así que el saldo se evalúa con datos confirmados. La prueba de concurrencia real con dos conexiones **no está implementada** (ver pendientes).
 - **Idempotencia (RT-001):** alcance `(usuario, sucursal, clave)`. Huella SHA-256 canónica de la solicitud. Misma clave y misma huella → pago original sin duplicar (200, `replay=true`). Misma clave con otra huella → `409 PAGO_IDEMPOTENCIA_CONFLICTO`. La clave se genera al abrir el modal y se regenera solo ante ese conflicto.
@@ -4030,7 +4030,7 @@ Seeders agregados a `DatabaseSeeder`: `MedioPagoSeeder` (efectivo, QR), `PagosPe
 
 | Contrato | Implementación | Estado |
 |---|---|---|
-| `PayableEntityContract` | `StubPayableEntityContract` | **Stub**: 503 `MODULO_NO_DISPONIBLE`. Implementación real en 06 (inscripciones, paquetes, entrevistas, diagnósticos) y 10.3 (ventas). |
+| `PayableEntityContract` | `StubPayableEntityContract` en Pagos; `VentaMaterialPayableEntity` en 10.3 | Real para ventas de materiales desde 10.3. 06 sigue pendiente. |
 | `ComprobantePagoContract` | `ComprobanteDisponible` (08.02) | **Real desde 08.02** |
 | `PagosDelDiaContract` | `EloquentPagosDelDia` | Real; consumidor 8.3 pendiente |
 
@@ -4045,7 +4045,7 @@ Sin entidades conectadas, el registro **no crea nada** y responde 503. Las prueb
 - **8.2 — Comprobante:** implementado en la sección 08.02; `ComprobantePagoContract` ya no es stub.
 - **8.3 — Caja:** consumir `PagosDelDiaContract`; definir si el pago exige caja abierta (hoy no se bloquea).
 - **8.4 — Anulación:** Action que cambie `vigente → anulado` con motivo, usando los campos `anulado_en`, `anulado_por`, `motivo_anulacion`. Debe adquirir el mismo bloqueo `secuencia_pago` de la sucursal. Permiso `pago.anular` lo crea 8.4.
-- **10.3 — Ventas:** habilitar `venta_material`: agregar la FK de `pago.venta_material_id`, quitar el CHECK temporal y `disponibleEnEtapa()`.
+- **10.3 — Ventas:** implementado. `pago.venta_material_id` tiene FK, el CHECK temporal fue reemplazado y `disponibleEnEtapa()` ya devuelve verdadero. Ver la sección 10.3.
 
 ### Migraciones
 
@@ -4081,7 +4081,7 @@ Ejecución de 08.01: `php artisan test --filter=Pagos` (SQLite) y `php vendor/bi
 | RF-010 Bloqueo por saldo | Completo | Regla pura + lock + tests |
 | RF-011 Comprobante | Implementado en 08.02 | Emisión y PDF en la sección 08.02 |
 | RF-012 Vinculación con caja | Parcial | `PagosDelDiaContract` listo; consumidor 8.3 |
-| RF-013 Venta de materiales | Stub | 503; 10.3 pendiente |
+| RF-013 Venta de materiales | Completo | Venta, pago, comprobante y caja en 10.3 |
 | RF-014 Acceso por sucursal | Completo | Alcance en listado, detalle, historial, búsqueda y registro |
 | RF-015 Bitácora | Completo | `RecordPagoAudit` fail-closed |
 | RF-016 Validación de fecha | Completo | Futura con permiso y motivo, marcada crítica |
@@ -4581,7 +4581,7 @@ Filtros del listado: `sucursal_id`, `periodo_desde`, `periodo_hasta` (fecha de a
 
 ### Motivos y observaciones
 
-Seeder `MotivoAnulacionSeeder`, idempotente por código. `otro` exige observaciones (`requiere_observacion=true`, **PROPUESTO - VALIDAR**). No se siembra `devolucion_material`: depende de 10.3 y de validación con el cliente. “Cheque sin fondo” se conserva aunque 08.01 no tenga medio “cheque”. No hay CRUD de motivos en esta entrega: solo lectura y seeder; el CRUD queda pendiente de confirmación.
+Seeder `MotivoAnulacionSeeder`, idempotente por código. `otro` exige observaciones (`requiere_observacion=true`, **PROPUESTO - VALIDAR**). `devolucion_material` lo siembra `VentasMotivoAnulacionSeeder` al habilitar 10.3. “Cheque sin fondo” se conserva aunque 08.01 no tenga medio “cheque”. No hay CRUD de motivos en esta entrega: solo lectura y seeder; el CRUD queda pendiente de confirmación.
 
 ### Imputación a caja (cambio de 08.03)
 
@@ -4636,7 +4636,7 @@ Recepción no accede por defecto al listado/reporte. La solicitud de anulación 
 
 ### Contratos, stubs y TODOs exactos
 
-- **10.3 — Venta de materiales** (`docs/10_INVENTARIO_VENTAS /03_venta_materiales_stock.md`): `VentaMaterialAnulacionContract` + `StubVentaMaterialAnulacionContract` (`disponible()=false`, `LogicException`). Cuando 10.3 habilite `pago.venta_material_id`, debe reponer stock dentro de la transacción de 08.04 y agregar el motivo `devolucion_material`. 08.01 mantiene la venta bloqueada por CHECK.
+- **10.3 — Venta de materiales** (`docs/10_INVENTARIO_VENTAS /03_venta_materiales_stock.md`): implementado. `EloquentVentaMaterialAnulacion` repone stock dentro de la transacción de 08.04, marca la venta como anulada y emite la bitácora propia. `VentasMotivoAnulacionSeeder` agrega `devolucion_material`. La anulación desde 8.4 y desde 10.3 comparte la misma Action y el mismo `efecto_hash`.
 - **9.1 — Reportes de ingresos** (`docs/09_REPORTES_ALERTAS/1_ingresos_diarios_semanales.md`): implementado en `App\Modules\Reportes` con `IngresosReporteContract` (pagos, anulaciones y detalle) y `EntidadesPendientesReporteContract` (inscripciones y paquetes). La generación y la exportación quedan en bitácora; Recepción solo accede al diario de sus sucursales.
 - **06 — Entidades pagables:** `PayableEntityContract` sigue en stub (`503`). 08.04 usa el `monto_esperado_snapshot` real de los pagos cuando el contrato no está disponible; no inventa montos. El saldo vivo se usará cuando 06 conecte el contrato.
 - **PDF del reporte:** `AnulacionReportePdfRendererContract` + `UnavailableAnulacionReportePdfRenderer` (`LogicException`). `can.pdf=false`; no hay botón. El renderer de 08.02 es para comprobantes, no para reportes.
@@ -4704,8 +4704,8 @@ Resultado de la entrega: SQLite `--filter=Pagos` **155 passed, 13 skipped, 1031 
 
 1. **RT-003:** si la devolución física no ocurre, el ajuste resta de la caja y el cierre mostrará una diferencia positiva. La anulación no devuelve dinero.
 2. **Cierres históricos:** el acta de un día cerrado no cambia; la anulación posterior se ve como ajuste en la caja de imputación. Las anulaciones de días cerrados requieren que la caja destino esté abierta o se reabra.
-3. **06/10.3:** sin entidades reales no hay pagos nuevos; 08.04 queda listo y probado con `FakePayableEntityContract`. No se usan datos falsos.
-4. **10.3:** venta de materiales y devolución de stock quedan bloqueadas por contrato/stub. El motivo `devolucion_material` no se siembra.
+3. **06:** sin entidades reales de inscripciones/paquetes no hay pagos nuevos de esos conceptos; 08.04 queda listo y probado con `FakePayableEntityContract`. 10.3 ya conecta ventas de materiales. No se usan datos falsos.
+4. **10.3:** venta y anulación implementadas; el stock se repone solo una vez y la venta no se elimina. El motivo `devolucion_material` se siembra con `VentasMotivoAnulacionSeeder`.
 5. **9.1:** debe consumir `AnulacionesReporteContract`; no se tocó 9.1.
 6. **PDF:** reporte PDF pendiente; sin botón.
 7. **Recepción:** sin acceso por defecto; el flujo de solicitud es externo.
@@ -4951,7 +4951,7 @@ La generación registra `reportes/reporte_ingresos/CONSULTAR` y la exportación 
 - Anulado: anulaciones con `anulado_en` local en el período; se resta del bruto.
 - Neto: bruto − anulado.
 - Saldos pendientes: inscripciones y paquetes con `fecha_inicio` en el período; `monto_esperado − pagos vigentes hasta el fin del período`. No se descuentan del ingreso.
-- Ventas de materiales: concepto preparado; hasta 10.3 devuelve cero y `disponible=false`.
+- Ventas de materiales: concepto habilitado desde 10.3; suma los pagos vigentes con `pago.venta_material_id` y descuenta sus anulaciones.
 
 ### Configuración
 
@@ -5169,4 +5169,239 @@ Parámetros: `agrupacion=servicio|profesional|sucursal`, `sucursal_id`, `servici
 ```bash
 docker compose exec backend php artisan test --filter=AnaliticaReporteTest
 docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml --filter=AnaliticaReporteTest
+```
+
+---
+
+## Módulo 10.1 — Inventario general (conteo)
+
+Submódulo de artículos de uso interno por sucursal. No registra movimientos de entrada/salida ni valoración económica: solo conteos.
+
+### Endpoints
+
+Prefijo `/api/inventario/general`.
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/articulos` | Listado paginado con búsqueda, sucursal, categoría, estado, faltantes y orden |
+| GET | `/articulos/{id}` | Ficha |
+| GET | `/articulos/{id}/historial` | Historial paginado de conteos |
+| GET | `/opciones` | Categorías y sucursales accesibles |
+| POST | `/articulos` | Alta con conteo inicial |
+| PATCH | `/articulos/{id}` | Edición descriptiva con versión |
+| POST | `/articulos/{id}/conteos` | Registrar conteo |
+| POST | `/articulos/{id}/baja` | Dar de baja con motivo |
+| DELETE | `/articulos/{id}` | Siempre `409 ARTICULO_DELETE_NOT_ALLOWED` |
+| GET | `/articulos/exportar` | PDF o CSV/Excel del listado |
+| GET | `/articulos/{id}/historial/exportar` | PDF o CSV/Excel del historial |
+| GET/POST | `/categorias` | Listado y alta de categorías |
+| GET/PATCH | `/categorias/{id}` | Ficha y edición |
+| POST | `/categorias/{id}/activar` | Activación |
+| POST | `/categorias/{id}/desactivar` | Desactivación con motivo |
+| DELETE | `/categorias/{id}` | Siempre `409 CATEGORIA_DELETE_NOT_ALLOWED` |
+
+### Reglas
+
+- El artículo pertenece a una sucursal y no se mueve entre sucursales.
+- El nombre es único por sucursal entre artículos no dados de baja.
+- Registrar un conteo actualiza cantidad, estado y último conteo del artículo, incrementa la versión y agrega una fila inmutable al historial.
+- Los conteos normales admiten `bueno`, `regular` y `danado`. `de_baja` solo lo escribe la acción de baja, que exige motivo, deja cantidad en cero y crea la fila de historial.
+- La baja es terminal: no admite ediciones ni nuevos conteos.
+- La fecha del conteo no puede ser futura ni anterior al último conteo.
+- Una categoría no se elimina y no se desactiva si tiene artículos activos (no dados de baja).
+- `faltantes=1` devuelve artículos sin stock o dañados, excluyendo los dados de baja.
+
+### Permisos
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---|---|---|
+| `inventario.ver` | sí | sí | sí |
+| `inventario.crear` | sí | sí | no |
+| `inventario.editar` | sí | sí | no |
+| `inventario.registrar_conteo` | sí | sí | no |
+| `inventario.dar_baja` | sí | sí | no |
+| `inventario.exportar` | sí | sí | no |
+| `inventario_categoria.administrar` | sí | sí | no |
+
+El alcance por sucursal reutiliza `sucursal.alcance_global` y `UserBranchAccessContract` con comportamiento fail-closed.
+
+### Auditoría y configuración
+
+- Entidades: `inventario_general` e `inventario_categoria`.
+- Acciones: `CREAR`, `ACTUALIZAR`, `REGISTRAR_CONTEO`, `BAJA`, `ACTIVAR` y `DESACTIVAR`.
+- Las exportaciones usan `AuditRecorderContract::registrarExportacion`.
+- `inventario.export_max_rows` (`INVENTARIO_EXPORT_MAX_ROWS`, defecto 10000) y `inventario.pdf.papel` (`INVENTARIO_PDF_PAPEL`, defecto `a4`).
+
+### Migraciones, seeders y pruebas
+
+Migraciones `2026_12_07_000000_create_inventario_categoria_table`, `2026_12_07_000100_create_inventario_general_table` y `2026_12_07_000200_create_inventario_conteo_table`. Seeders `InventarioPermissionSeeder`, `InventarioAccionAuditadaSeeder` e `InventarioCategoriaSeeder` (Limpieza, Mobiliario, Equipos, Otros).
+
+```bash
+docker compose exec backend php artisan test tests/Feature/Modules/Inventario
+docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml tests/Feature/Modules/Inventario
+```
+
+---
+
+## Módulo 10.2 — Catálogo de materiales didácticos
+
+Catálogo global de materiales que se venden a las familias. El precio es global por material, el stock se controla por sucursal y los cambios de precio/stock conservan historial.
+
+### Endpoints
+
+Prefijo `/api/inventario/materiales`.
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/` | Listado paginado con búsqueda, sucursal, categoría, estado y stock |
+| GET | `/opciones` | Categorías y sucursales accesibles |
+| GET | `/exportar` | PDF o CSV/Excel del catálogo |
+| POST | `/` | Alta con precio y stock inicial por sucursal |
+| GET | `/{id}` | Ficha con stock por sucursal |
+| PATCH | `/{id}` | Edición descriptiva con versión |
+| DELETE | `/{id}` | Siempre `409 MATERIAL_DELETE_NOT_ALLOWED` |
+| GET | `/{id}/precios` | Historial paginado de precios |
+| POST | `/{id}/precio` | Actualizar precio con fecha de vigencia |
+| GET | `/{id}/stock/movimientos` | Movimientos paginados de stock |
+| POST | `/{id}/stock` | Ajustar stock con motivo |
+| POST | `/{id}/activar` | Activar material |
+| POST | `/{id}/desactivar` | Inactivar material con motivo |
+| GET/POST | `/categorias` | Listado y alta de categorías |
+| GET/PATCH | `/categorias/{id}` | Ficha y edición |
+| POST | `/categorias/{id}/activar` | Activación |
+| POST | `/categorias/{id}/desactivar` | Desactivación con motivo |
+| DELETE | `/categorias/{id}` | Siempre `409 MATERIAL_CATEGORIA_DELETE_NOT_ALLOWED` |
+
+### Modelo y reglas
+
+- `material_categoria`: categorías globales configurables. No se eliminan; se desactivan.
+- `material_didactico`: catálogo global con precio vigente y stock mínimo.
+- `material_stock_sucursal`: stock actual por material y sucursal, con versión de concurrencia.
+- `material_precio_historial`: historial inmutable de precios con fecha de vigencia y usuario.
+- `material_stock_movimiento`: movimientos inmutables (`inicial`, `ajuste`, `venta`, `anulacion`).
+- El material con ventas registradas no permite cambiar nombre, descripción, categoría ni stock mínimo; solo precio y estado.
+- El material inactivo no se puede vender. 10.3 lo bloquea mediante `MaterialDirectoryContract`.
+- Los cambios de precio y stock quedan en bitácora y en sus historiales.
+- `faltantes`/stock bajo: `stock < stock_minimo`. El catálogo muestra stock 0 para sucursales sin fila.
+- Las exportaciones respetan la sucursal seleccionada y quedan auditadas como `catalogo_materiales`.
+
+### Contratos integrados con 10.3
+
+- `MaterialDirectoryContract`: valida material activo, precio y stock para una venta.
+- `MaterialStockContract`: `descontar`, `reponer` y `ajustar` con movimientos inmutables.
+- `MaterialVentasUsageContract`: implementado por `EloquentMaterialVentasUsage`; 10.3 bloquea la edición descriptiva del material con ventas.
+- `pago.venta_material_id`, `REPORTES_VENTAS_MATERIALES` y la anulación real de Pagos quedan habilitados por 10.3.
+
+### Permisos
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---|---|---|
+| `material.ver` | sí | sí | sí |
+| `material.crear` | sí | sí | no |
+| `material.editar` | sí | sí | no |
+| `material.cambiar_precio` | sí | sí | no |
+| `material.ajustar_stock` | sí | sí | no |
+| `material.cambiar_estado` | sí | sí | no |
+| `material.exportar` | sí | sí | no |
+| `material_categoria.administrar` | sí | sí | no |
+
+El alcance por sucursal reutiliza `sucursal.alcance_global` y `UserBranchAccessContract`. Recepción consulta el catálogo de sus sucursales.
+
+### Migraciones, seeders y pruebas
+
+Migraciones `2026_12_08_000000_create_material_categoria_table`, `2026_12_08_000100_create_material_didactico_table`, `2026_12_08_000200_create_material_stock_sucursal_table`, `2026_12_08_000300_create_material_precio_historial_table` y `2026_12_08_000400_create_material_stock_movimiento_table`. Seeders `MaterialesPermissionSeeder`, `MaterialesAccionAuditadaSeeder` y `MaterialesCategoriaSeeder`.
+
+```bash
+docker compose exec backend php artisan test tests/Feature/Modules/Inventario/Materiales
+docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml tests/Feature/Modules/Inventario/Materiales
+```
+
+---
+
+## Módulo 10.3 — Venta de materiales y control de stock
+
+Registra la venta de uno a cinco materiales activos con stock suficiente, descuenta stock, registra el pago (efectivo o QR), emite comprobante no fiscal, impacta la caja del día y permite anular con reposición de stock. Reutiliza 10.2 (catálogo/stock), 08.01 (pagos), 08.02 (comprobantes), 08.03 (caja) y 08.04 (anulación).
+
+### Endpoints
+
+Prefijo `/api/inventario/ventas`.
+
+| Método | Endpoint | Acción |
+|---|---|---|
+| GET | `/` | Listado paginado por sucursal, paciente, material, estado, período y búsqueda |
+| GET | `/opciones` | Sucursales, pacientes/materiales con ventas, medios, estados y motivos |
+| GET | `/exportar` | Reporte PDF o CSV/Excel con filtros |
+| POST | `/` | Registrar venta + pago + comprobante + caja en una transacción |
+| GET | `/{id}` | Detalle con items, pago y anulación |
+| DELETE | `/{id}` | Siempre `409 VENTA_DELETE_NOT_ALLOWED` |
+| GET | `/{id}/anulacion` | Vista previa del efecto y `efecto_hash` |
+| POST | `/{id}/anulacion` | Anular con motivo, reponiendo stock y ajustando caja |
+
+### Flujo de venta
+
+1. Se valida el alcance de la sucursal y que esté activa.
+2. Se resuelve el paciente y su tutor (el enviado o el principal activo).
+3. Se normalizan de 1 a 5 materiales distintos; se valida material activo y stock por sucursal.
+4. Se calcula el total con precisión decimal y una huella SHA-256 de la solicitud.
+5. Se crea `venta_material` y su detalle inmutable; se descuenta stock con `MaterialStockContract` (movimiento `venta`).
+6. Se invoca `RegistrarPagoAction` de 08.01 con una línea, entidad `venta_material` y clave idempotente derivada de la venta.
+7. La emisión de comprobante de 08.02 detecta `pago.venta_material_id` y usa `tipo=venta`, con items, comprador y leyenda “no es factura”.
+8. La caja se calcula por consulta desde `pago`; la venta entra por su medio y fecha.
+9. Se registra `inventario/venta_material/REGISTRAR` en bitácora. Todo ocurre en una transacción: si falla cualquier paso, no queda venta, pago, stock ni comprobante.
+
+### Idempotencia
+
+- `venta_material` guarda `clave_idempotencia` por usuario y `hash_solicitud`.
+- Misma clave + misma huella → devuelve la venta original con `replay=true`, sin duplicar stock ni pago.
+- Misma clave + otra huella → `409 VENTA_IDEMPOTENCIA_CONFLICTO`.
+- La clave se genera al abrir el formulario y se regenera solo ante ese conflicto.
+
+### Anulación
+
+- `GET /{id}/anulacion` reutiliza `CalcularEfectoAnulacion` de 08.04 y devuelve saldo, caja, imputación, bloqueo y motivos.
+- `POST /{id}/anulacion` exige `motivo_id`, `observaciones` cuando el motivo lo requiera y `efecto_hash` vigente.
+- `AnularVentaMaterialAction` delega en `AnularPagoAction`; `EloquentVentaMaterialAnulacion` repone stock (movimiento `anulacion`), marca la venta como `anulada` y registra `inventario/venta_material/ANULAR` (crítico).
+- La anulación desde 8.4 (`POST /api/pagos/{pago}/anulacion`) ejecuta el mismo contrato y también repone stock y marca la venta.
+- Una venta anulada no se puede volver a anular (`409 VENTA_YA_ANULADA`). No se devuelve dinero automáticamente.
+
+### Integraciones y contratos
+
+| Contrato | Implementación 10.3 |
+|---|---|
+| `PayableEntityContract` | `VentaMaterialPayableEntity` |
+| `VentaMaterialAnulacionContract` | `EloquentVentaMaterialAnulacion` |
+| `MaterialVentasUsageContract` | `EloquentMaterialVentasUsage` (bloquea edición descriptiva de 10.2) |
+| `MaterialDirectoryContract` | `EloquentMaterialDirectory` (10.2) |
+| `MaterialStockContract` | `EloquentMaterialStock` (10.2) |
+| `VentaReporteRendererContract` | `DompdfVentaReporteRenderer` o fallback 503 |
+
+`VentasServiceProvider` reemplaza los stubs de Pagos y Materiales; se registra después de ambos en `bootstrap/providers.php`.
+
+### Modelo y reglas
+
+- `venta_material`: estado `pagada|anulada`, total, fecha, comprador opcional, grupo de pago e idempotencia. No se elimina; trigger PostgreSQL `tg_venta_material_no_delete`.
+- `venta_material_detalle`: nombre y precio snapshot, cantidad y subtotal. Inmutable por trigger.
+- Migraciones: `2026_12_09_000000_create_venta_material_table`, `2026_12_09_000100_create_venta_material_detalle_table`, `2026_12_09_000200_add_venta_material_to_pago_table` y `2026_12_09_000300_add_venta_type_to_comprobante_table`.
+- `pago.venta_material_id` ahora tiene FK y participa del CHECK de “exactamente una entidad”.
+- `comprobante.tipo` acepta `pago`, `venta` y `anulacion`.
+- `config/reportes.php` deja `ventas_materiales_habilitadas=true` por defecto.
+
+### Permisos
+
+| Permiso | Superadmin | Administración | Recepción |
+|---|---:|---:|---:|
+| `venta.ver` | sí | sí | sí |
+| `venta.crear` | sí | sí | sí |
+| `venta.anular` | sí | sí | no |
+| `venta.exportar` | sí | sí | no |
+
+Seeders: `VentasPermissionSeeder`, `VentasAccionAuditadaSeeder` (`REGISTRAR`, `ANULAR`) y `VentasMotivoAnulacionSeeder` (`devolucion_material`). Recepción registra ventas de sus sucursales; Administración anula y exporta.
+
+### Pruebas
+
+`tests/Feature/Modules/Inventario/Ventas` cubre venta simple/múltiple, stock insuficiente, material inactivo, tutor inválido, sucursal fuera de alcance, idempotencia, comprobante PDF, caja, listado/filtros/detalle, exportación, permisos, contratos y anulación (incluida la anulación desde 8.4). También se actualizaron las pruebas de Pagos y Reportes afectadas por la habilitación de `venta_material`.
+
+```bash
+docker compose exec backend php artisan test tests/Feature/Modules/Inventario/Ventas
+docker compose exec backend php artisan test --configuration=phpunit.pgsql.xml tests/Feature/Modules/Inventario/Ventas
 ```

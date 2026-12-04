@@ -9,8 +9,8 @@ use Illuminate\Database\Seeder;
  * Catálogo inicial de motivos de anulación (08.04/RF-002, RNF-011).
  *
  * Idempotente: no pisa nombres, orden ni banderas si el cliente ya los cambió.
- * `otro` exige observaciones (PROPUESTO - VALIDAR). `devolucion_material` no
- * se siembra porque depende de 10.3 y de validación con el cliente.
+ * `otro` exige observaciones (PROPUESTO - VALIDAR). `devolucion_material` se
+ * siembra en `VentasMotivoAnulacionSeeder` cuando 10.3 está habilitado.
  */
 final class MotivoAnulacionSeeder extends Seeder
 {

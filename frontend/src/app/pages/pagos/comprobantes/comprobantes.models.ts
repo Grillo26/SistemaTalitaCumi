@@ -1,4 +1,4 @@
-export type TipoComprobante = 'pago' | 'anulacion';
+export type TipoComprobante = 'pago' | 'venta' | 'anulacion';
 export type PapelComprobante = 'a5' | 'a4' | 'termico';
 
 export interface ComprobanteContenido {
@@ -18,6 +18,15 @@ export interface ComprobanteContenido {
   leyenda_no_factura: string;
   moneda: { codigo: string; simbolo: string };
   logo: { path: string; hash: string } | null;
+  items: Array<{
+    nombre: string;
+    cantidad: number;
+    precio_unitario: string;
+    precio_texto: string;
+    subtotal: string;
+    subtotal_texto: string;
+  }>;
+  comprador: string | null;
   anulacion: { motivo: string; fecha: string; usuario: string } | null;
   original: { numero_visible: string; fecha: string } | null;
 }
@@ -92,6 +101,7 @@ export const PAPEL_OPTIONS = [
 export const TIPO_COMPROBANTE_OPTIONS = [
   { value: '', label: 'Todos los tipos' },
   { value: 'pago', label: 'Comprobantes de pago' },
+  { value: 'venta', label: 'Comprobantes de venta' },
   { value: 'anulacion', label: 'Comprobantes de anulación' },
 ];
 
